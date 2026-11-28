@@ -233,7 +233,7 @@ export function mountStoriesDesign({api, app, save}) {
       const card = document.createElement('button'); card.type = 'button'; card.className = 'devil-design-style' + (item.id === session.design.selectedReferenceId ? ' is-selected' : ''); card.dataset.designStyle = item.id;
       const thumb = document.createElement('img'); thumb.alt = ''; thumb.loading = 'lazy'; thumb.className = 'devil-design-style-thumb';
       const title = document.createElement('span'); title.textContent = 'Estilo ' + String(item.styleNumber).padStart(2, '0') + (item.customName ? ' — ' + item.customName : (item.name ? ' — ' + item.name : ''));
-      card.append(thumb, title); card.onclick = () => { session.design.selectedReferenceId = item.id; persist(session); renderBrief(session, host.closest('.stories-design-brief')); };
+      card.append(thumb, title); card.onclick = () => { const active=state().storySessions?.[session.profileId]?.[session.id]||session; active.design.selectedReferenceId=item.id; persist(active); renderBrief(active,host.closest('.stories-design-brief')); };
       track.append(card); api.getFileUrl(item.assetId).then(url => { if (url && thumb.isConnected) thumb.src = url; }).catch(() => {});
     }
     host.replaceChildren(track);
