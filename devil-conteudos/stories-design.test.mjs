@@ -1,0 +1,43 @@
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply} from './stories-design.mjs';
+
+test('snapshot design preserves copy and session identity',()=>{
+ const copy={sequenceId:'SEQ_X',stories:[{id:'s1',text:'Copy aprovada',point:'Ponto real'}]};
+ const design=createDesignState(copy,'session-original');copy.stories[0].text='alterada fora do design';
+ assert.equal(design.contentSessionId,'session-original');assert.equal(design.frozenCopy.stories[0].text,'Copy aprovada');
+});
+
+test('patch changes only approved visual fields on the named story layer',()=>{
+ const state={stories:[{layers:[{id:'text',fontSize:48,x:50,y:50,color:'#ffffff'}]},{layers:[{id:'text',fontSize:52,x:45,y:40,color:'#ffffff'}]}]};
+ assert.equal(applyDesignPatch(state,{storyIndex:0,layerId:'text',changes:{fontSize:60,x:110,text:'nope',assetId:'foreign'}}),true);
+ assert.equal(state.stories[0].layers[0].fontSize,60);assert.equal(state.stories[0].layers[0].x,95);assert.equal(state.stories[1].layers[0].fontSize,52);assert.equal(state.stories[0].layers[0].assetId,undefined);
+});
+
+test('layout retains all approved stories and rejects photo ids outside the profile allowlist',()=>{
+ const copy={stories:[{text:'A',point:'A'},{text:'B',point:'B'}]},direction={layouts:[{},{}],photoAssignments:[{storyIndex:0,assetId:'foreign'},{storyIndex:1,assetId:'own'}]};
+ const result=layoutStories(copy,direction,{},new Set(['own']));assert.equal(result.length,2);assert.equal(result[0].originalText,'A');assert.equal(result[0].photoAssetId,'');assert.equal(result[1].photoAssetId,'own');
+});
+
+test('photo ranking keeps the most relevant profile assets and enforces the context limit',()=>{
+ const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reunião consultoria':'Foto '+index,photoDescription:index===31?'mesa de reunião e planejamento estratégico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reunião']:[]}));
+ const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'Reunião de planejamento'}],'',24);
+ assert.equal(ranked.length,24);assert.equal(ranked[0].id,'photo-31');
+});
+
+test('visual layer metadata carries reference background mode without changing copy',()=>{
+ const copy={stories:[{id:'s1',headline:'Abertura',text:'Copy aprovada',point:'Ponto de partida'}]};
+ const result=layoutStories(copy,{layouts:[{backgroundMode:'translucent',boxPadding:8}]},{primary:'#ffffff'});
+ assert.equal(result[0].layers[1].backgroundMode,'translucent');assert.equal(result[0].layers[1].boxPadding,8);assert.equal(result[0].originalText,'Copy aprovada');
+});
+
+test('ZIP writes an ordered archive with proper local and central signatures',async()=>{
+ const blob=createZip([{name:'story-01.txt',bytes:new TextEncoder().encode('primeira')},{name:'story-02.txt',bytes:new TextEncoder().encode('segunda')}]);const bytes=new Uint8Array(await blob.arrayBuffer());const view=new DataView(bytes.buffer);assert.equal(view.getUint32(0,true),0x04034b50);assert.equal(view.getUint32(bytes.length-22,true),0x06054b50);assert.equal(view.getUint16(bytes.length-14,true),2);
+});
+
+test('retry recognizes a completed answer only for the latest matching user message',()=>{
+ const messages=[{role:'user',content:'Montar'},{role:'assistant',content:'Pronto'},{role:'user',content:'Montar'}];
+ assert.equal(completedRetryReply(messages,'Montar'),null);
+ messages.push({role:'assistant',content:'Pronto sem nova chamada'});
+ assert.equal(completedRetryReply(messages,'Montar').content,'Pronto sem nova chamada');
+});
