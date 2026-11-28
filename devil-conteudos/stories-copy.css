@@ -27,6 +27,9 @@
 .stories-thinking{align-self:flex-start;margin:4px 0 14px;color:var(--muted,#666);font-size:15px}
 .stories-thinking-dots{display:inline-block;margin-right:6px;color:var(--accent,#a31635);letter-spacing:3px;animation:storiesPulse 1s ease-in-out infinite}
 @keyframes storiesPulse{50%{opacity:.35}}
+.stories-conversation-mode .devil-chat-tools #recordCreate[aria-pressed="true"]{position:relative;border:1px solid var(--accent,#777);border-radius:50%;background:color-mix(in srgb,var(--accent,#777) 16%,var(--panel,#fff));font-size:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#777) 14%,transparent);animation:storiesRecordingPulse 1.4s ease-in-out infinite}
+.stories-conversation-mode .devil-chat-tools #recordCreate[aria-pressed="true"]::after{content:"Ⅱ";font-size:17px;line-height:1;color:var(--ink,#222);letter-spacing:1px}
+@keyframes storiesRecordingPulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--accent,#777) 7%,transparent)}}
 .stories-copy-heading{margin:0 0 13px;font-size:18px;font-weight:700}
 .stories-copy-theme{margin:-5px 0 17px;color:var(--muted,#666);font-size:14px}
 .stories-copy-story{padding:0 0 18px;margin:0 0 18px;border-bottom:1px solid var(--line,#ddd)}
@@ -84,3 +87,4 @@
   .stories-conversation-mode #devilConversationStatus,.stories-conversation-mode #storiesChatStatus{width:auto;margin:5px 8px 0}
   .stories-assistant-actions{padding-bottom:4px}
 }
+
