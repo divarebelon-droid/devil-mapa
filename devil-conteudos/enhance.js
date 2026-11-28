@@ -480,9 +480,10 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
   const fields=['sosProfile','analysisProfile'];fields.forEach(id=>$('#'+id).onchange=()=>{const c=app().clients.find(x=>x.id===$('#'+id).value);if(c)app().activeClientId=c.id;save()});
   api.takeStoryAttachments=takeStoryAttachments;
   api.recordEpisode=rememberEpisode;
-  if(!window.__devilStoriesCopyMounted){window.__devilStoriesCopyMounted=true;Promise.all([import('./stories-copy.js?v=20261128-design-integration-v1'),import('./stories-design.mjs?v=20261128-design-v1')]).then(function(modules){window.devilStoriesDesign=modules[1].mountStoriesDesign({api:api,app:app,save:save});modules[0].mountStoriesCopy({api:api,app:app,save:save,$:$})}).catch(function(e){window.__devilStoriesCopyMounted=false;console.error('Stories module unavailable',e)})}
+  if(!window.__devilStoriesCopyMounted){window.__devilStoriesCopyMounted=true;Promise.all([import('./stories-copy.js?v=20261128-design-integration-v2'),import('./stories-design.mjs?v=20261128-design-v1')]).then(function(modules){window.devilStoriesDesign=modules[1].mountStoriesDesign({api:api,app:app,save:save});modules[0].mountStoriesCopy({api:api,app:app,save:save,$:$})}).catch(function(e){window.__devilStoriesCopyMounted=false;console.error('Stories module unavailable',e)})}
   render();
 }
+
 
 
 
