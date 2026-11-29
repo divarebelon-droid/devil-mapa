@@ -1,6 +1,7 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply} from './stories-design.mjs';
+import {recoverOrphanedStoriesRequest} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
  const copy={sequenceId:'SEQ_X',stories:[{id:'s1',text:'Copy aprovada',point:'Ponto real'}]};
@@ -41,3 +42,5 @@ test('retry recognizes a completed answer only for the latest matching user mess
  messages.push({role:'assistant',content:'Pronto sem nova chamada'});
  assert.equal(completedRetryReply(messages,'Montar').content,'Pronto sem nova chamada');
 });
+
+test('interrupted Stories request recovers as same-session retry without replaying message',()=>{const session={id:'session-1',awaitingRevision:true,pendingMessage:'montar',retry:{phase:'design',message:'montar',running:false}};assert.equal(recoverOrphanedStoriesRequest(session),true);assert.equal(session.awaitingRevision,false);assert.equal(session.pendingMessage,'');assert.equal(session.retry.status,'failed');assert.equal(session.retry.message,'montar');assert.equal(session.id,'session-1');assert.equal(recoverOrphanedStoriesRequest(session),false);const running={awaitingRevision:true,retry:{message:'montar',running:true}};assert.equal(recoverOrphanedStoriesRequest(running),false);assert.equal(running.awaitingRevision,true)});
