@@ -390,23 +390,30 @@ export function mountStoriesDesign({api, app, save}) {
     if(d.direction && d.stories.length&&!options.force){d.status='ready';renderEditor(session);return;}
     let reference=selectedRef(session);
     if(!reference&&refs(session).length){const terms=normalize([session.creationBrief?.goal,session.theme,...(d.frozenCopy?.stories||[]).map(x=>[x.point,x.visual].join(' '))].join(' ')).split(/[^a-z0-9]+/).filter(x=>x.length>3);reference=refs(session).map((item,index)=>({item,index,score:normalize([item.customName,item.name,item.description].join(' ')).split(/[^a-z0-9]+/).reduce((sum,word)=>sum+(terms.includes(word)?1:0),0)})).sort((a,b)=>b.score-a.score||a.index-b.index)[0]?.item||null;if(reference)d.selectedReferenceId=reference.id;}
-    d.status='generating';d.lastError='';selectDesignGenerationId(d,{force:!!options.force,retry:!!options.retry,createId:api.uid});d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
+    d.status='generating';d.lastError='';d.failedStage='design_initialization';
     try {
+      selectDesignGenerationId(d,{force:!!options.force,retry:!!options.retry,createId:api.uid});d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
+      d.failedStage='reference_loading';
       const analysisWasAlreadyPending=reference?.analysisStatus==='analyzing'&&!reference.analysisRequestId;if(reference&&!String(reference.description||'').trim()&&!reference.layoutAnalysis?.version&&!analysisWasAlreadyPending){try{await analyzeReference(reference)}catch(error){console.warn('DEVIL Stories reference analysis skipped; selected image will guide the layout',{profile_id:String(session.profileId||''),reference_id:String(reference.id||''),error_code:String(error.errorCode||'reference_analysis_failed')})}}
+      d.failedStage='reference_image_loading';
       let images=[];
       if(reference){const loaded=await api.loadDesignReferenceImages(c,'stories',reference.customName||reference.name||'',reference.id);images=loaded.filter(item=>item.id===reference.id).slice(0,1);if(!images.length)throw Error('Não consegui carregar a referência escolhida.');}
       const photoLibrary=rankDesignPhotos(photos(session),d.frozenCopy?.stories||[],[d.preferences,requestText].filter(Boolean).join(' '),24).map(item=>({assetId:String(item.id),name:String(item.name||'').slice(0,180),description:String(item.photoDescription||'').slice(0,600),tags:Array.isArray(item.photoTags)?item.photoTags.slice(0,12):[],category:String(item.photoCategory||'').slice(0,100)}));
       const input={client:{id:String(c.id),name:c.name,profile:c.profile||{}},brandIdentity:{colors:c.branding||{},instagramHandle:c.profile?.instagramHandle||''},contentFormat:'stories',storyCount:d.frozenCopy?.stories?.length||0,objective:String(session.creationBrief?.goal||session.objective||d.frozenCopy?.objective||''),stories:(d.frozenCopy?.stories||[]).map(item=>({id:item.id,headline:item.headline||'',text:textOf(item),point:item.point||'',interaction:item.interaction||'',visual:item.visual||''})),photoLibrary,designReferenceImages:images,designPreferences:String([d.preferences,requestText].filter(Boolean).join('\n').slice(0,1200)),requestId:d.generationId};
       const profileContext={profileId:String(c.id),client:{id:String(c.id),name:c.name,profile:c.profile||{},products:c.products||[],services:c.services||[],offers:c.offers||[]}};
+      d.failedStage='generation_request';
       const response=await fetch(api.api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',body:JSON.stringify({action:'generateDesign',requestId:d.generationId,idToken:await api.user.getIdToken(),profileId:String(c.id),profileContext,contentSessionId:String(session.contentSessionId||session.id),sessionStatus:'ready_for_design',selectedSequenceId:String(session.sequenceId||d.frozenCopy?.sequenceId||''),episode:structuredClone(d.frozenCopy),input})});
+      d.failedStage='generation_response_parse';
       const result=await response.json();if(!response.ok||!result.ok||!result.design)throw Object.assign(Error(result.error||'Não consegui montar os designs.'),{status:response.status,errorCode:result.error_code||'design_generation_failed'});
       if(reference&&result.design.referenceName&&result.design.referenceName!==reference.name&&result.design.referenceName!==reference.customName)throw Error('A proposta retornou uma referência diferente da que você escolheu.');
+    d.failedStage='layout_build';
     const allowedPhotoIds=new Set(photos(session).map(item=>String(item.id)));const designs=layoutStories(d.frozenCopy,result.design,c.branding||{}).map(story=>({...story,photoAssetId:allowedPhotoIds.has(story.photoAssetId)?story.photoAssetId:''}));if(designs.length!==(d.frozenCopy?.stories||[]).length)throw Error('A proposta não corresponde à quantidade de Stories da copy aprovada.');
+      d.failedStage='design_persist';
       d.direction=structuredClone(result.design);d.stories=designs;d.generationPending=false;d.status='ready';d.completedAt=new Date().toISOString();d.reference={id:reference?.id||'',name:reference?.customName||reference?.name||'Direção da marca',styleNumber:reference?.styleNumber||null};d.versions=Array.isArray(d.versions)?d.versions:[];d.versions.push({id:api.uid(),label:'Primeira composição',at:new Date().toISOString(),stories:structuredClone(designs),direction:structuredClone(result.design)});
       if(result.usage)d.usage.push({generationId:d.generationId,stage:'stories_design_direction',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),at:new Date().toISOString()});
       session.messages.push({id:api.uid(),role:'assistant',content:'Montei os Stories com a referência e a identidade do seu perfil. A copy aprovada continua preservada; você pode editar cada peça aqui ou me pedir um ajuste pelo mesmo campo de mensagem.',designComponent:'editor'});
-      persist(session);await api.syncNow();renderEditor(session);
-    } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage='design_direction';persist(session);await api.syncNow().catch(()=>{});throw error;}
+      d.failedStage='';persist(session);await api.syncNow();renderEditor(session);
+    } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage=d.failedStage||'design_direction';persist(session);await api.syncNow().catch(()=>{});throw error;}
   }
 
   function interpret(session, message) {
