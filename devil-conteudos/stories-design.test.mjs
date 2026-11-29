@@ -1,7 +1,7 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId} from './stories-design.mjs';
-import {recoverOrphanedStoriesRequest} from './stories-copy.js';
+import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
  const copy={sequenceId:'SEQ_X',stories:[{id:'s1',text:'Copy aprovada',point:'Ponto real'}]};
@@ -52,3 +52,15 @@ test('design retry reuses its generation id while an explicit regeneration gets 
 });
 
 test('interrupted Stories request recovers as same-session retry without replaying message',()=>{const session={id:'session-1',awaitingRevision:true,pendingMessage:'montar',retry:{phase:'design',message:'montar',running:false}};assert.equal(recoverOrphanedStoriesRequest(session),true);assert.equal(session.awaitingRevision,false);assert.equal(session.pendingMessage,'');assert.equal(session.retry.status,'failed');assert.equal(session.retry.message,'montar');assert.equal(session.id,'session-1');assert.equal(recoverOrphanedStoriesRequest(session),false);const running={awaitingRevision:true,retry:{message:'montar',running:true}};assert.equal(recoverOrphanedStoriesRequest(running),false);assert.equal(running.awaitingRevision,true);const inFlight={awaitingRevision:true,retry:{message:'montar',status:'running',running:false}};assert.equal(recoverOrphanedStoriesRequest(inFlight),false);assert.equal(inFlight.awaitingRevision,true);const interruptedDesign={id:'same-session',awaitingRevision:false,pendingMessage:'montar',retry:{phase:'design',message:'montar',status:'failed',running:false},design:{status:'generating',generationId:'same-generation',generationPending:true}};assert.equal(recoverOrphanedStoriesRequest(interruptedDesign),true);assert.equal(interruptedDesign.design.status,'error');assert.equal(interruptedDesign.design.generationId,'same-generation');assert.equal(interruptedDesign.design.generationPending,false)});
+
+test('hides a stale retry when its accepted user message already has a Devil response',()=>{
+ const session={awaitingRevision:false,pendingMessage:'',retry:{message:'okay',status:'failed',running:false},messages:[{role:'user',content:'okay'},{role:'assistant',content:'Entendi.'}]};
+ assert.equal(shouldRenderStoriesRetry(session,false),false);
+ assert.equal(clearAnsweredStoriesRetry(session),true);
+ assert.equal(session.retry,null);
+ assert.equal(session.pendingMessage,'');
+ const pending={awaitingRevision:true,retry:{message:'pergunta',status:'failed',running:false},messages:[{role:'user',content:'pergunta'}]};
+ assert.equal(shouldRenderStoriesRetry(pending,true),false);
+ assert.equal(clearAnsweredStoriesRetry(pending),false);
+});
+
