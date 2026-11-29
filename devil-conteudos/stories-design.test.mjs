@@ -1,6 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
@@ -43,4 +43,12 @@ test('retry recognizes a completed answer only for the latest matching user mess
  assert.equal(completedRetryReply(messages,'Montar').content,'Pronto sem nova chamada');
 });
 
-test('interrupted Stories request recovers as same-session retry without replaying message',()=>{const session={id:'session-1',awaitingRevision:true,pendingMessage:'montar',retry:{phase:'design',message:'montar',running:false}};assert.equal(recoverOrphanedStoriesRequest(session),true);assert.equal(session.awaitingRevision,false);assert.equal(session.pendingMessage,'');assert.equal(session.retry.status,'failed');assert.equal(session.retry.message,'montar');assert.equal(session.id,'session-1');assert.equal(recoverOrphanedStoriesRequest(session),false);const running={awaitingRevision:true,retry:{message:'montar',running:true}};assert.equal(recoverOrphanedStoriesRequest(running),false);assert.equal(running.awaitingRevision,true);const inFlight={awaitingRevision:true,retry:{message:'montar',status:'running',running:false}};assert.equal(recoverOrphanedStoriesRequest(inFlight),false);assert.equal(inFlight.awaitingRevision,true);const interruptedDesign={id:'same-session',awaitingRevision:false,pendingMessage:'montar',retry:{phase:'design',message:'montar',status:'failed',running:false},design:{status:'generating',generationId:'same-generation',generationPending:true}};assert.equal(recoverOrphanedStoriesRequest(interruptedDesign),true);assert.equal(interruptedDesign.design.status,'error');assert.equal(interruptedDesign.design.generationId,'same-generation');assert.equal(interruptedDesign.design.generationPending,true)});
+test('design retry reuses its generation id while an explicit regeneration gets a new one',()=>{
+ const design={generationId:'generation-original',generationPending:false};let next=0;
+ assert.equal(selectDesignGenerationId(design,{retry:true,createId:()=>`new-${++next}`}), 'generation-original');
+ assert.equal(design.generationPending,true);assert.equal(next,0);
+ assert.equal(selectDesignGenerationId(design,{force:true,createId:()=>`new-${++next}`}), 'new-1');
+ assert.equal(design.generationPending,true);
+});
+
+test('interrupted Stories request recovers as same-session retry without replaying message',()=>{const session={id:'session-1',awaitingRevision:true,pendingMessage:'montar',retry:{phase:'design',message:'montar',running:false}};assert.equal(recoverOrphanedStoriesRequest(session),true);assert.equal(session.awaitingRevision,false);assert.equal(session.pendingMessage,'');assert.equal(session.retry.status,'failed');assert.equal(session.retry.message,'montar');assert.equal(session.id,'session-1');assert.equal(recoverOrphanedStoriesRequest(session),false);const running={awaitingRevision:true,retry:{message:'montar',running:true}};assert.equal(recoverOrphanedStoriesRequest(running),false);assert.equal(running.awaitingRevision,true);const inFlight={awaitingRevision:true,retry:{message:'montar',status:'running',running:false}};assert.equal(recoverOrphanedStoriesRequest(inFlight),false);assert.equal(inFlight.awaitingRevision,true);const interruptedDesign={id:'same-session',awaitingRevision:false,pendingMessage:'montar',retry:{phase:'design',message:'montar',status:'failed',running:false},design:{status:'generating',generationId:'same-generation',generationPending:true}};assert.equal(recoverOrphanedStoriesRequest(interruptedDesign),true);assert.equal(interruptedDesign.design.status,'error');assert.equal(interruptedDesign.design.generationId,'same-generation');assert.equal(interruptedDesign.design.generationPending,false)});

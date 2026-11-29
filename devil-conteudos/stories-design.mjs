@@ -27,6 +27,18 @@ export function createDesignState(copy, sessionId) {
   };
 }
 
+export function selectDesignGenerationId(design, { force = false, retry = false, createId = () => '' } = {}) {
+  if (retry && design?.generationId) {
+    design.generationPending = true;
+    return design.generationId;
+  }
+  if (force || !design?.generationId || !design.generationPending) {
+    design.generationId = createId();
+    design.generationPending = true;
+  }
+  return design?.generationId || '';
+}
+
 export function applyDesignPatch(state, patch) {
   const storyIndex = Number(patch?.storyIndex);
   const story = state?.stories?.[storyIndex];
@@ -163,7 +175,7 @@ export function createZip(files) {
 }
 
 export function mountStoriesDesign({api, app, save}) {
-  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261128-design-v1';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
+  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261129-design-v2';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
   let currentSessionId = '';
   const state = () => app();
   const client = () => api.activeClient();
@@ -258,8 +270,8 @@ export function mountStoriesDesign({api, app, save}) {
     const d = session.design, story = d.stories[d.activeStory] || d.stories[0];
     const top = document.createElement('header'); top.className = 'devil-design-toolbar';
     const title = document.createElement('strong'); title.textContent = 'Design dos Stories';
-    const undo = document.createElement('button'); undo.type = 'button'; undo.className = 'button tiny'; undo.textContent = 'Desfazer'; undo.disabled = !d.undoStack.length; undo.onclick = () => restore(session, d.undoStack, d.redoStack);
-    const redo = document.createElement('button'); redo.type = 'button'; redo.className = 'button tiny'; redo.textContent = 'Refazer'; redo.disabled = !d.redoStack.length; redo.onclick = () => restore(session, d.redoStack, d.undoStack);
+    const undo = document.createElement('button'); undo.type = 'button'; undo.className = 'button tiny'; undo.dataset.designUndo = 'true'; undo.textContent = 'Desfazer'; undo.disabled = !d.undoStack.length; undo.onclick = () => restore(session, d.undoStack, d.redoStack);
+    const redo = document.createElement('button'); redo.type = 'button'; redo.className = 'button tiny'; redo.dataset.designRedo = 'true'; redo.textContent = 'Refazer'; redo.disabled = !d.redoStack.length; redo.onclick = () => restore(session, d.redoStack, d.undoStack);
     const zip = document.createElement('button'); zip.type = 'button'; zip.className = 'button primary tiny'; zip.textContent = 'Baixar sequência'; zip.onclick = () => exportSequence(session).then(()=>{if(d.fontWarning)showStatus(card,'A fonte “'+d.fontWarning+'” não está disponível neste navegador; os arquivos foram exportados com uma substituta legível.')}).catch(() => showStatus(card, 'Não consegui preparar o arquivo. O design continua salvo.'));
     const finish=document.createElement('button');finish.type='button';finish.className='button tiny';finish.textContent=session.status==='completed'?'Design finalizado':'Finalizar design';finish.disabled=session.status==='completed';finish.onclick=async()=>{session.status='completed';d.status='completed';session.designCompletedAt=new Date().toISOString();persist(session);await api.syncNow();renderEditor(session);};
     top.append(title, undo, redo, zip, finish); card.append(top);
@@ -279,12 +291,39 @@ export function mountStoriesDesign({api, app, save}) {
       Object.assign(item.style, {left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', color: layer.color, fontSize: (layer.fontSize / 10) + 'cqw', fontWeight: String(layer.weight), textAlign: layer.align,fontFamily:client()?.branding?.fontFamily||'inherit'});
       applyHighlights(item,layer);
       item.onclick = () => { d.activeLayer = layer.id; renderEditor(session); };
-      item.onblur = () => { if (item.textContent !== layer.text) { record(session, 'Texto visual editado'); layer.text = item.textContent; persist(session); renderEditor(session); } };
-      let drag = null;
-      item.onpointerdown = event => { if (event.target !== item) return; record(session,'Posição do texto alterada');drag = {x: event.clientX, y: event.clientY, left: layer.x, top: layer.y}; item.setPointerCapture(event.pointerId); };
-      item.onpointermove = event => { if (!drag) return; const rect = stage.getBoundingClientRect(); layer.x = clamp(drag.left + (event.clientX-drag.x)*100/rect.width, 5, 95, drag.left); layer.y = clamp(drag.top + (event.clientY-drag.y)*100/rect.height, 8, 90, drag.top); item.style.left=layer.x+'%'; item.style.top=layer.y+'%'; };
-      item.onpointerup = () => { if (drag) { drag = null; persist(session); } };
+      item.onblur = () => {
+        const editedText = item.innerText.replace(/\r\n/g, '\n');
+        if (editedText !== layer.text) {
+          record(session, 'Texto visual editado');
+          layer.text = editedText;
+          applyHighlights(item, layer);
+          persist(session);
+          const undoButton = card.querySelector('[data-design-undo]');
+          const redoButton = card.querySelector('[data-design-redo]');
+          if (undoButton) undoButton.disabled = false;
+          if (redoButton) redoButton.disabled = true;
+        }
+      };
       stage.append(item);
+      const move = document.createElement('button');
+      move.type = 'button'; move.className = 'devil-design-layer-move'; move.textContent = '⠿';
+      move.title = 'Mover este bloco de texto'; move.setAttribute('aria-label', 'Mover ' + (layer.id === 'headline' ? 'título' : 'texto'));
+      move.hidden = d.activeLayer !== layer.id;
+      const placeMoveHandle = () => { move.style.left = clamp(layer.x + layer.width / 2, 3, 97, layer.x) + '%'; move.style.top = clamp(layer.y - 4, 2, 96, layer.y) + '%'; };
+      placeMoveHandle();
+      let drag = null;
+      move.onpointerdown = event => { event.preventDefault(); event.stopPropagation(); d.activeLayer = layer.id; drag = {x:event.clientX,y:event.clientY,left:layer.x,top:layer.y,recorded:false}; move.setPointerCapture(event.pointerId); };
+      move.onpointermove = event => {
+        if (!drag) return;
+        const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+        if(!drag.recorded&&Math.hypot(dx,dy)>2){record(session,'Posição do texto alterada');drag.recorded=true;}
+        if(!drag.recorded)return;
+        const rect=stage.getBoundingClientRect();layer.x=clamp(drag.left+dx*100/rect.width,5,95,drag.left);layer.y=clamp(drag.top+dy*100/rect.height,8,90,drag.top);
+        item.style.left=layer.x+'%';item.style.top=layer.y+'%';placeMoveHandle();
+      };
+      const finishDrag = () => {if(!drag)return;const changed=drag.recorded;drag=null;if(changed){persist(session);renderEditor(session);}};
+      move.onpointerup=finishDrag;move.onpointercancel=finishDrag;
+      stage.append(move);
     }
     const safe = document.createElement('div'); safe.className = 'devil-design-safe-note'; safe.textContent = 'Área livre para adicionar a figurinha nativa do Instagram'; stage.append(safe);
     const download = document.createElement('button'); download.type='button'; download.className='button tiny devil-design-single'; download.textContent='Baixar este Story'; download.onclick=()=>exportOne(session,story).then(()=>{if(d.fontWarning)showStatus(card,'A fonte “'+d.fontWarning+'” não está disponível neste navegador; o PNG foi exportado com uma substituta legível.')}).catch(()=>showStatus(card,'Não consegui exportar este Story. O design continua salvo.'));
@@ -350,7 +389,7 @@ export function mountStoriesDesign({api, app, save}) {
     if(d.direction && d.stories.length&&!options.force){d.status='ready';renderEditor(session);return;}
     let reference=selectedRef(session);
     if(!reference&&refs(session).length){const terms=normalize([session.creationBrief?.goal,session.theme,...(d.frozenCopy?.stories||[]).map(x=>[x.point,x.visual].join(' '))].join(' ')).split(/[^a-z0-9]+/).filter(x=>x.length>3);reference=refs(session).map((item,index)=>({item,index,score:normalize([item.customName,item.name,item.description].join(' ')).split(/[^a-z0-9]+/).reduce((sum,word)=>sum+(terms.includes(word)?1:0),0)})).sort((a,b)=>b.score-a.score||a.index-b.index)[0]?.item||null;if(reference)d.selectedReferenceId=reference.id;}
-    d.status='generating';d.lastError='';if(options.force||!d.generationId||!d.generationPending){d.generationId=api.uid();d.generationPending=true;}d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
+    d.status='generating';d.lastError='';selectDesignGenerationId(d,{force:!!options.force,retry:!!options.retry,createId:api.uid});d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
     try {
       const analysisWasAlreadyPending=reference?.analysisStatus==='analyzing'&&!reference.analysisRequestId;if(reference&&!reference.layoutAnalysis?.version&&!analysisWasAlreadyPending){try{await analyzeReference(reference)}catch(error){console.warn('DEVIL Stories reference analysis skipped; selected image will guide the layout',{profile_id:String(session.profileId||''),reference_id:String(reference.id||''),error_code:String(error.errorCode||'reference_analysis_failed')})}}
       let images=[];
@@ -366,7 +405,7 @@ export function mountStoriesDesign({api, app, save}) {
       if(result.usage)d.usage.push({generationId:d.generationId,stage:'stories_design_direction',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),at:new Date().toISOString()});
       session.messages.push({id:api.uid(),role:'assistant',content:'Montei os Stories com a referência e a identidade do seu perfil. A copy aprovada continua preservada; você pode editar cada peça aqui ou me pedir um ajuste pelo mesmo campo de mensagem.',designComponent:'editor'});
       persist(session);await api.syncNow();renderEditor(session);
-    } catch(error){d.status='error';d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage='design_direction';persist(session);await api.syncNow().catch(()=>{});throw error;}
+    } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage='design_direction';persist(session);await api.syncNow().catch(()=>{});throw error;}
   }
 
   function interpret(session, message) {
@@ -402,14 +441,14 @@ export function mountStoriesDesign({api, app, save}) {
     record(session,'Ajuste visual por conversa');for(const patch of plan)applyDesignPatch(d,{...patch,allowedPhotoIds:allowedPhotos});d.completedPatch={message:requestText,summary:String(result.summary||'Ajuste visual aplicado.')};d.pendingPatch=null;if(result.usage)d.usage.push({generationId:requestId,stage:'stories_design_patch',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),cachedInputTokens:Number(result.usage.cached_input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),requestId,retry:false,at:new Date().toISOString()});persist(session);renderEditor(session);return result.summary||'Ajustei a composição visual mantendo a copy aprovada.';
   }
 
-  async function handleMessage(session, message) {
+  async function handleMessage(session, message, options={}) {
     const d=session.design, intent=interpret(session,message);if(session.retry?.message===message&&d.completedPatch?.message===message)return d.completedPatch.summary;
     if(intent.kind==='aiPatch')return requestVisualPatch(session,intent.request,intent.index,intent.allowGlobal);
     if(intent.kind==='opinion'){const match=normalize(message).match(/story\s*(\d+)/),index=match?Number(match[1])-1:d.activeStory,story=d.stories[index];if(!story)return 'Ainda não montei a prévia visual. Quando ela estiver pronta, posso comentar qualquer Story sem alterar nada.';const textLayer=story.layers.find(layer=>layer.id==='text'),photo=photos(session).find(item=>item.id===story.photoAssetId),length=String(textLayer?.text||'').length,reason=d.direction?.designReview||'';return 'No Story '+(index+1)+', '+(photo?'a foto de '+photo.name+' dá contexto visual':'o fundo está limpo')+' e o texto ocupa '+(length>260?'bastante espaço, então vale conferir o respiro':'um volume que tende a ficar confortável de ler')+'. '+(reason?reason+' ':'')+'Não alterei o design. Se quiser, posso aplicar um ajuste específico.';}
     if(intent.kind==='chat') return 'Entendi. O que você quer ajustar no visual? Posso mexer em um Story específico ou na sequência toda, mantendo a copy original guardada.';
     if(intent.kind==='preference'){d.preferences=[d.preferences,message].filter(Boolean).join('\n').slice(0,1200);persist(session);return 'Anotei suas preferências. Quando estiver pronta, escolha um estilo ou me diga “pode montar” para eu criar as peças.';}
     if(intent.kind==='style') {const ref=refs(session).find(item=>Number(item.styleNumber)===intent.number);if(!ref)return 'Não encontrei esse número entre os estilos de Stories deste perfil. Escolha um dos estilos exibidos ou deixe que eu selecione.';if(d.direction&&d.stories.length){record(session,'Direção visual alterada');d.direction=null;d.stories=[];d.generationId=api.uid();d.generationPending=false;d.status='briefing';}d.selectedReferenceId=ref.id;d.preferences=[d.preferences,message].filter(Boolean).join('\n').slice(0,1200);persist(session);if(/escolhe tudo|pode montar|pode criar|pode escolher|escolhe as fotos|escolhe a foto|gera|cria os designs|monta os stories/.test(normalize(message))){await start(session,message);return 'Apliquei o Estilo '+String(ref.styleNumber).padStart(2,'0')+' e montei os visuais, mantendo a copy aprovada.';}return 'Anotei o Estilo '+String(ref.styleNumber).padStart(2,'0')+'. Você pode complementar as preferências no campo ou dizer “pode montar” quando quiser iniciar.';}
-    if(intent.kind==='generate'||intent.kind==='regenerate') {if(d.status==='error'&&d.direction&&d.stories.length&&!d.generationPending){d.status='ready';persist(session);renderEditor(session);return 'Os Stories visuais j\u00e1 estavam montados; preservei o resultado e n\u00e3o gerei novamente.';}if(intent.request&&!d.preferences.includes(intent.request))d.preferences=[d.preferences,intent.request].filter(Boolean).join('\n').slice(0,1200);await start(session,intent.request||'',{force:intent.kind==='regenerate'||(!!d.direction&&!d.generationPending)});return 'Os Stories visuais est\\u00e3o prontos. Voc\\u00ea pode selecionar uma pe\\u00e7a, editar manualmente ou me pedir um ajuste pontual.';}
+    if(intent.kind==='generate'||intent.kind==='regenerate') {if(d.status==='error'&&d.direction&&d.stories.length&&!d.generationPending){d.status='ready';persist(session);renderEditor(session);return 'Os Stories visuais j\u00e1 estavam montados; preservei o resultado e n\u00e3o gerei novamente.';}if(intent.request&&!d.preferences.includes(intent.request))d.preferences=[d.preferences,intent.request].filter(Boolean).join('\n').slice(0,1200);await start(session,intent.request||'',{force:intent.kind==='regenerate'||(!!d.direction&&!d.generationPending),retry:!!options.retry});return 'Os Stories visuais est\u00e3o prontos. Voc\u00ea pode selecionar uma pe\u00e7a, editar manualmente ou me pedir um ajuste pontual.';}
     if(intent.kind==='undo') {if(restore(session,d.undoStack,d.redoStack))return 'Desfiz a última alteração visual.';return 'Ainda não há uma alteração visual para desfazer.';}
     if(intent.kind==='patch') {const story=d.stories[intent.index];if(!story)return 'Não localizei esse Story no design atual.';const layer=story.layers.find(item=>item.id===d.activeLayer)||story.layers.at(-1);record(session,'Ajuste visual pedido na conversa');if(intent.property==='fontSize')layer.fontSize=clamp(layer.fontSize+intent.delta,28,112,layer.fontSize);if(intent.property==='y')layer.y=clamp(layer.y+intent.delta,8,90,layer.y);if(intent.property==='align')layer.align='center';persist(session);renderEditor(session);return 'Ajustei somente o Story '+(intent.index+1)+' e preservei a copy e os outros Stories.';}
     if(intent.kind==='highlight'){const story=d.stories[intent.index];if(!story)return 'Não localizei esse Story no design atual.';const layer=story.layers.find(item=>item.id==='text');const target=intent.target;if(!target||!layer.text.toLowerCase().includes(target.toLowerCase()))return 'Não encontrei essa palavra no texto visual selecionado. Me diga qual palavra quer destacar.';record(session,'Palavra destacada');layer.highlights=[...(layer.highlights||[]),{text:target,color:client()?.branding?.primary||'#d6c29b',weight:700}];persist(session);renderEditor(session);return 'Marquei “'+target+'” para destaque no Story '+(intent.index+1)+'.';}
@@ -421,7 +460,8 @@ export function mountStoriesDesign({api, app, save}) {
       const existing=completedRetryReply(session.messages,message);
       if(existing){session.awaitingRevision=false;session.retry=null;session.pendingMessage='';persist(session);await api.syncNow();return existing.content||'';}
     }
-    const result=await handleMessage(session,message);
+    const retry=!!(session.retry?.phase==='design'&&session.retry?.running===true&&session.retry?.status==='running');
+    const result=await handleMessage(session,message,{retry});
     session.messages.push({id:api.uid(),role:'assistant',content:result});session.awaitingRevision=false;session.retry=null;persist(session);await api.syncNow();if(session.design.completedPatch){session.design.completedPatch=null;persist(session);}return result;
   }
 
