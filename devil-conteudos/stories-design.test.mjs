@@ -32,6 +32,24 @@ test('visual layer metadata carries reference background mode without changing c
  assert.equal(result[0].layers[1].backgroundMode,'translucent');assert.equal(result[0].layers[1].boxPadding,8);assert.equal(result[0].originalText,'Copy aprovada');
 });
 
+test('reference-aware layout uses sequence point and white band without changing approved copy',()=>{
+ const copy={stories:[{id:'s1',headline:'',point:'Ponto de Partida',text:'Copy aprovada'}]};
+ const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'Título centralizado na parte superior. A frase fica em uma faixa branca.');
+ assert.equal(result[0].layers[0].text,'Ponto de Partida');
+ assert.equal(result[0].layers[0].y,16);
+ assert.equal(result[0].layers[1].backgroundMode,'solid');
+ assert.equal(result[0].layers[1].backgroundColor,'#fff8f1');
+ assert.equal(result[0].layers[1].color,'#241a33');
+ assert.equal(result[0].originalText,'Copy aprovada');
+ assert.equal(copy.stories[0].text,'Copy aprovada');
+});
+
+test('generated text layer stays inside horizontal safe margins',()=>{
+ const copy={stories:[{text:'Copy',point:'Ponto'}]};
+ const result=layoutStories(copy,{layouts:[{textX:90,textWidth:88}]},{},null,'');
+ assert.equal(result[0].layers.at(-1).x,52);
+});
+
 test('ZIP writes an ordered archive with proper local and central signatures',async()=>{
  const blob=createZip([{name:'story-01.txt',bytes:new TextEncoder().encode('primeira')},{name:'story-02.txt',bytes:new TextEncoder().encode('segunda')}]);const bytes=new Uint8Array(await blob.arrayBuffer());const view=new DataView(bytes.buffer);assert.equal(view.getUint32(0,true),0x04034b50);assert.equal(view.getUint32(bytes.length-22,true),0x06054b50);assert.equal(view.getUint16(bytes.length-14,true),2);
 });

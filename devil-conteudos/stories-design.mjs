@@ -95,25 +95,45 @@ function textOf(story) {
 }
 
 function makeLayer(id, text, layout, defaults) {
+  const width = clamp(layout?.[id + 'Width'], 35, 92, defaults.width);
+  const safeX = clamp(layout?.[id + 'X'], width / 2 + 4, 96 - width / 2, defaults.x);
   return {
     id, text: String(text || ''),
-    x: clamp(layout?.[id + 'X'], 5, 95, defaults.x),
+    x: safeX,
     y: clamp(layout?.[id + 'Y'], 8, 90, defaults.y),
-    width: clamp(layout?.[id + 'Width'], 35, 92, defaults.width),
+    width,
     fontSize: clamp((layout?.[id + 'Size'] || defaults.fontSize) * 6, 28, 112, defaults.fontSize),
     color: defaults.color, align: ['left', 'center', 'right'].includes(layout?.align) ? layout.align : defaults.align,
     weight: id === 'headline' ? 700 : 500,
-    backgroundMode: defaults.backgroundMode || 'none', boxPadding: clamp(defaults.boxPadding,0,20,0)
+    backgroundMode: defaults.backgroundMode || 'none', backgroundColor: defaults.backgroundColor || '', boxPadding: clamp(defaults.boxPadding,0,20,0)
   };
 }
 
-export function layoutStories(copy, direction, brand, allowedPhotoIds = null) {
+export function layoutStories(copy, direction, brand, allowedPhotoIds = null, referenceDescription = '') {
   const layouts = Array.isArray(direction?.layouts) ? direction.layouts : [];
   const assignments = new Map((direction?.photoAssignments || []).map(x => [Number(x.storyIndex), String(x.assetId || '')]));
   const primary = brand?.primary || brand?.colors?.primary || '#d6c29b';
   const textColor = brand?.text || brand?.colors?.text || '#f6f3ee';
+  const secondary = brand?.secondary || brand?.colors?.secondary || '#292724';
+  const referenceText = normalize(referenceDescription);
+  const topPointTitle = /titulo.{0,50}(topo|superior|parte superior)|chamada curta na regiao superior/.test(referenceText);
+  const whiteMessageBand = /faixa branca|faixa clara|banda branca/.test(referenceText);
   return (copy?.stories || []).map((source, index) => {
-    const layout = layouts[index] || {};
+    const rawLayout = layouts[index] || {};
+    const layout = whiteMessageBand ? {
+      ...rawLayout,
+      textX: 50,
+      textY: rawLayout.textY ?? 40,
+      textWidth: Math.min(88, Number(rawLayout.textWidth) || 88),
+      headlineX: 50,
+      headlineY: 16,
+      headlineWidth: 84,
+      headlineSize: 9,
+      align: 'center',
+      backgroundMode: 'solid',
+      boxPadding: 14
+    } : rawLayout;
+    const visualHeadline = String(source.headline || (topPointTitle ? source.point : '') || '');
     return {
       id: String(source.id || 'story-' + (index + 1)),
       order: index + 1,
@@ -121,7 +141,7 @@ export function layoutStories(copy, direction, brand, allowedPhotoIds = null) {
       originalHeadline: String(source.headline || ''),
       originalText: textOf(source),
       interaction: String(source.interaction || ''),
-      visualHeadline: String(source.headline || ''),
+      visualHeadline,
       visualText: textOf(source),
       background: brand?.secondary || brand?.colors?.secondary || '#292724',
       photoAssetId: (!allowedPhotoIds || allowedPhotoIds.has(assignments.get(index))) ? assignments.get(index) || '' : '',
@@ -130,8 +150,8 @@ export function layoutStories(copy, direction, brand, allowedPhotoIds = null) {
       photoY: 50,
       overlay: 0.32,
       layers: [
-        makeLayer('headline', source.headline, layout, {x: 50, y: 26, width: 82, fontSize: 66, color: primary, align: 'center',backgroundMode:layout.backgroundMode||'none',boxPadding:layout.boxPadding||0}),
-        makeLayer('text', textOf(source), layout, {x: 50, y: 54, width: 84, fontSize: 54, color: textColor, align: 'center',backgroundMode:layout.backgroundMode||'none',boxPadding:layout.boxPadding||0})
+        makeLayer('headline', visualHeadline, layout, {x: 50, y: 16, width: 84, fontSize: 66, color: textColor || primary, align: 'center',backgroundMode:'none',boxPadding:0}),
+        makeLayer('text', textOf(source), layout, {x: 50, y: 40, width: 88, fontSize: 54, color: whiteMessageBand ? secondary : textColor, align: 'center',backgroundMode:whiteMessageBand ? 'solid' : (layout.backgroundMode||'none'),backgroundColor:whiteMessageBand ? textColor : '',boxPadding:whiteMessageBand ? 14 : (layout.boxPadding||0)})
       ].filter((layer, layerIndex) => layer.text || layerIndex === 1),
       format: '1080x1920'
     };
@@ -176,7 +196,7 @@ export function createZip(files) {
 }
 
 export function mountStoriesDesign({api, app, save}) {
-  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261129-design-v3';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
+  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261129-design-v4';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
   let currentSessionId = '';
   const state = () => app();
   const client = () => api.activeClient();
@@ -344,7 +364,7 @@ export function mountStoriesDesign({api, app, save}) {
     for (const layer of story.layers) {
       const item = document.createElement('div'); item.className = 'devil-design-layer' + (d.activeLayer === layer.id ? ' is-selected' : ''); item.dataset.layerId = layer.id; item.dataset.bg=layer.backgroundMode||'none'; item.style.setProperty('--layer-padding',(Number(layer.boxPadding||0)/10)+'cqw');
       item.contentEditable = 'true'; item.spellcheck = false; item.textContent = layer.text;
-      Object.assign(item.style, {left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', color: layer.color, fontSize: (layer.fontSize / 10) + 'cqw', fontWeight: String(layer.weight), textAlign: layer.align,fontFamily:client()?.branding?.fontFamily||'inherit'});
+      Object.assign(item.style, {left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', color: layer.color, backgroundColor:layer.backgroundColor||'', fontSize: (layer.fontSize / 10) + 'cqw', fontWeight: String(layer.weight), textAlign: layer.align,fontFamily:client()?.branding?.fontFamily||'inherit'});
       applyHighlights(item,layer);
       item.onclick = () => { d.activeLayer = layer.id; renderEditor(session); };
       item.onblur = () => {
@@ -464,7 +484,7 @@ export function mountStoriesDesign({api, app, save}) {
       const result=await response.json();if(!response.ok||!result.ok||!result.design)throw Object.assign(Error(result.error||'Não consegui montar os designs.'),{status:response.status,errorCode:result.error_code||'design_generation_failed'});
       if(reference&&result.design.referenceName&&result.design.referenceName!==reference.name&&result.design.referenceName!==reference.customName)throw Error('A proposta retornou uma referência diferente da que você escolheu.');
     d.failedStage='layout_build';
-    const allowedPhotoIds=new Set(photos(session).map(item=>String(item.id)));const designs=layoutStories(d.frozenCopy,result.design,c.branding||{}).map(story=>({...story,photoAssetId:allowedPhotoIds.has(story.photoAssetId)?story.photoAssetId:''}));if(designs.length!==(d.frozenCopy?.stories||[]).length)throw Error('A proposta não corresponde à quantidade de Stories da copy aprovada.');
+    const allowedPhotoIds=new Set(photos(session).map(item=>String(item.id)));const designs=layoutStories(d.frozenCopy,result.design,c.branding||{},allowedPhotoIds,reference?.description||reference?.layoutAnalysis?.summary||'').map(story=>({...story,photoAssetId:allowedPhotoIds.has(story.photoAssetId)?story.photoAssetId:''}));if(designs.length!==(d.frozenCopy?.stories||[]).length)throw Error('A proposta não corresponde à quantidade de Stories da copy aprovada.');
       d.failedStage='design_persist';
       d.direction=structuredClone(result.design);d.stories=designs;d.generationPending=false;d.status='ready';d.completedAt=new Date().toISOString();d.reference={id:reference?.id||'',name:reference?.customName||reference?.name||'Direção da marca',styleNumber:reference?.styleNumber||null};d.versions=Array.isArray(d.versions)?d.versions:[];d.versions.push({id:api.uid(),label:'Primeira composição',at:new Date().toISOString(),stories:structuredClone(designs),direction:structuredClone(result.design)});
       if(result.usage)d.usage.push({generationId:d.generationId,stage:'stories_design_direction',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),at:new Date().toISOString()});
@@ -538,7 +558,7 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
     const photo=photos(session).find(item=>item.id===story.photoAssetId);
     if(photo){const blob=await api.loadProfileAssetFile(photo),url=URL.createObjectURL(blob),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});const scale=Math.max(STORY_W/image.width,STORY_H/image.height)*(story.photoScale||1),width=image.width*scale,height=image.height*scale;ctx.drawImage(image,(STORY_W-width)*(story.photoX??50)/100,(STORY_H-height)*(story.photoY??50)/100,width,height);}finally{URL.revokeObjectURL(url)}}
     const shade=ctx.createLinearGradient(0,0,0,STORY_H);shade.addColorStop(0,'rgba(0,0,0,'+Math.min(.8,story.overlay||0)+')');shade.addColorStop(1,'rgba(0,0,0,'+Math.min(.86,(story.overlay||0)+.2)+')');ctx.fillStyle=shade;ctx.fillRect(0,0,STORY_W,STORY_H);
-    for(const layer of story.layers){const center=STORY_W*layer.x/100,width=STORY_W*layer.width/100,align=layer.align||'center',requested=client()?.branding?.fontFamily||getComputedStyle(document.body).fontFamily.split(',')[0].replace(/^[\"']|[\"']$/g,'')||'Arial',font=document.fonts&&!document.fonts.check('500 14px "'+requested.replace(/"/g,'')+'"')?'Arial':requested;if(font!==requested)session.design.fontWarning=requested;const words=String(layer.text||'').split(/\s+/),lines=[];ctx.save();ctx.textBaseline='top';let row=[],rowWidth=0;for(const word of words){ctx.font=layer.weight+' '+layer.fontSize+'px "'+font+'"';const mark=(layer.highlights||[]).find(item=>item.text&&word.toLowerCase().includes(item.text.toLowerCase()));if(mark)ctx.font=(mark.weight||700)+' '+layer.fontSize+'px "'+font+'"';const wordWidth=ctx.measureText(word).width+ctx.measureText(' ').width;if(row.length&&rowWidth+wordWidth>width){lines.push(row);row=[];rowWidth=0;}row.push({word,mark,width:wordWidth});rowWidth+=wordWidth;}if(row.length)lines.push(row);let y=STORY_H*layer.y/100;const padding=Number(layer.boxPadding||0)*1.08;if(layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'){ctx.fillStyle=layer.backgroundMode==='solid'?'rgba(15,15,15,.92)':'rgba(15,15,15,.58)';ctx.fillRect(center-width/2,y-padding,width,lines.length*layer.fontSize*1.22+2*padding);}for(const line of lines){const total=line.reduce((sum,item)=>sum+item.width,0);let x=align==='left'?center-width/2:align==='right'?center+width/2-total:center-total/2;for(const item of line){const mark=item.mark;ctx.font=(mark?(mark.weight||700):layer.weight)+' '+layer.fontSize+'px "'+font+'"';ctx.fillStyle=mark?.color||layer.color;ctx.fillText(item.word,x,y);x+=item.width;}y+=layer.fontSize*1.22;}ctx.restore();}
+    for(const layer of story.layers){const center=STORY_W*layer.x/100,width=STORY_W*layer.width/100,align=layer.align||'center',requested=client()?.branding?.fontFamily||getComputedStyle(document.body).fontFamily.split(',')[0].replace(/^[\"']|[\"']$/g,'')||'Arial',font=document.fonts&&!document.fonts.check('500 14px "'+requested.replace(/"/g,'')+'"')?'Arial':requested;if(font!==requested)session.design.fontWarning=requested;const words=String(layer.text||'').split(/\s+/),lines=[];ctx.save();ctx.textBaseline='top';let row=[],rowWidth=0;for(const word of words){ctx.font=layer.weight+' '+layer.fontSize+'px "'+font+'"';const mark=(layer.highlights||[]).find(item=>item.text&&word.toLowerCase().includes(item.text.toLowerCase()));if(mark)ctx.font=(mark.weight||700)+' '+layer.fontSize+'px "'+font+'"';const wordWidth=ctx.measureText(word).width+ctx.measureText(' ').width;if(row.length&&rowWidth+wordWidth>width){lines.push(row);row=[];rowWidth=0;}row.push({word,mark,width:wordWidth});rowWidth+=wordWidth;}if(row.length)lines.push(row);let y=STORY_H*layer.y/100;const padding=Number(layer.boxPadding||0)*1.08;if(layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'){ctx.fillStyle=layer.backgroundColor||(layer.backgroundMode==='solid'?'rgba(15,15,15,.92)':'rgba(15,15,15,.58)');ctx.fillRect(center-width/2,y-padding,width,lines.length*layer.fontSize*1.22+2*padding);}for(const line of lines){const total=line.reduce((sum,item)=>sum+item.width,0);let x=align==='left'?center-width/2:align==='right'?center+width/2-total:center-total/2;for(const item of line){const mark=item.mark;ctx.font=(mark?(mark.weight||700):layer.weight)+' '+layer.fontSize+'px "'+font+'"';ctx.fillStyle=mark?.color||layer.color;ctx.fillText(item.word,x,y);x+=item.width;}y+=layer.fontSize*1.22;}ctx.restore();}
     return canvas;
   }
   async function exportOne(session,story){const canvas=await rasterize(session,story);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));download(blob,'story-'+String(story.order).padStart(2,'0')+'.png');}
