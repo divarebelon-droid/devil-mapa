@@ -353,7 +353,7 @@ export function mountStoriesDesign({api, app, save}) {
   function field(labelText, type, value, changed, options = [], optionLabels = []) {
     const wrap = document.createElement('label'); wrap.className='devil-design-field'; const label=document.createElement('span');label.textContent=labelText;wrap.append(label);
     const input=document.createElement(type==='textarea'?'textarea':'input'); if(type==='select'){const select=document.createElement('select');options.forEach((option,index)=>select.add(new Option(optionLabels[index]||option||'Sem fotografia',option)));select.value=value;select.onchange=()=>changed(select.value);wrap.append(select);return wrap;}
-    input.type=type==='color'?'color':'text'; if(type==='textarea')input.rows=4;input.value=value;input.onchange=()=>changed(type==='color'?input.value:input.value);wrap.append(input);return wrap;
+    if(type!=='textarea')input.type=type==='color'?'color':'text'; if(type==='textarea')input.rows=4;input.value=value;input.onchange=()=>changed(input.value);wrap.append(input);return wrap;
   }
   function range(labelText,min,max,value,changed){const wrap=document.createElement('label');wrap.className='devil-design-field';const label=document.createElement('span');label.textContent=labelText+' · '+value;const input=document.createElement('input');input.type='range';input.min=min;input.max=max;input.value=value;input.oninput=()=>{label.textContent=labelText+' · '+input.value;};input.onchange=()=>changed(Number(input.value));wrap.append(label,input);return wrap;}
   function mutate(session,label,fn){record(session,label);fn();persist(session);renderEditor(session);}
