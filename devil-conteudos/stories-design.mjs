@@ -386,6 +386,7 @@ export function mountStoriesDesign({api, app, save}) {
   async function start(session, requestText='', options={}) {
     const d=session.design, c=client(); if(!d||!c||d.contentSessionId!==String(session.contentSessionId||session.id))throw Error('Esta etapa de design não corresponde à conversa aberta.');ensureFrozenCopy(session);
     if(String(c.id)!==String(session.profileId))throw Error('O perfil ativo não corresponde a esta criação.');
+    d.stories=Array.isArray(d.stories)?d.stories:[];d.undoStack=Array.isArray(d.undoStack)?d.undoStack:[];d.redoStack=Array.isArray(d.redoStack)?d.redoStack:[];d.versions=Array.isArray(d.versions)?d.versions:[];d.usage=Array.isArray(d.usage)?d.usage:[];
     if(d.status==='generating')return;
     if(d.direction && d.stories.length&&!options.force){d.status='ready';renderEditor(session);return;}
     let reference=selectedRef(session);
