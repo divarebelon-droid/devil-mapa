@@ -181,28 +181,19 @@ export function mountStoriesDesign({api, app, save}) {
   const state = () => app();
   const client = () => api.activeClient();
   const persist = session => { session.design.updatedAt = new Date().toISOString(); session.updatedAt = session.design.updatedAt; save(); };
-  const postDesignPatchViaIframe = (endpoint, payload, timeoutMs=25000) => new Promise((resolve,reject) => {
-    const name='devil-design-patch-'+String(payload.requestId||Date.now()).replace(/[^a-zA-Z0-9_-]/g,'');
-    const frame=document.createElement('iframe'),form=document.createElement('form'),field=document.createElement('input');
-    let finished=false,timer;
-    const cleanup=()=>{if(finished)return;finished=true;clearTimeout(timer);window.removeEventListener('message',onMessage);form.remove();frame.remove();};
-    const fail=(message,code='design_transport_failed')=>{cleanup();reject(Object.assign(Error(message),{status:0,errorCode:code,errorStage:'iframe_response'}));};
-    const onMessage=event=>{
-      
-      const data=event.data;
-      if(!data||typeof data!=='object'||String(data.requestId||'')!==String(payload.requestId||''))return;
-      if(!Array.isArray(data.patches)&&data.ok!==false)return;
-      cleanup();resolve(data);
-    };
-    frame.name=name;frame.title='';frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
-    frame.style.cssText='position:fixed;width:1px;height:1px;left:-10000px;top:-10000px;border:0;opacity:0;pointer-events:none';
-    form.method='POST';form.action=endpoint;form.target=name;form.acceptCharset='UTF-8';form.style.display='none';
-    field.type='hidden';field.name='payload';field.value=JSON.stringify({...payload,transport:'iframe'});form.append(field);
-    window.addEventListener('message',onMessage);
-    timer=setTimeout(()=>fail('O serviço de ajuste visual excedeu o tempo limite.','design_request_timeout'),timeoutMs);
-    document.body.append(frame,form);
-    try{form.submit()}catch(error){fail('Não consegui enviar o ajuste visual.','design_transport_failed')}
-  });
+  const postDesignPatchViaIframe = async (endpoint, payload, timeoutMs=25000) => {
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+    try{
+      const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',signal:controller.signal,body:JSON.stringify(payload)});
+      let data;try{data=await response.json()}catch{throw Object.assign(Error('A resposta do ajuste visual veio em formato inválido.'),{status:response.status,errorCode:'invalid_design_response',errorStage:'response_parse'})}
+      if(!response.ok)throw Object.assign(Error('O serviço de ajuste visual respondeu com erro HTTP '+response.status+'.'),{status:response.status,errorCode:String(data.error_code||'design_request_failed'),errorStage:String(data.error_stage||'response_received'),technicalError:String(data.error_detail||'').slice(0,240)});
+      if(!data||String(data.requestId||'')!==String(payload.requestId||''))throw Object.assign(Error('A resposta do ajuste visual não corresponde à solicitação aberta.'),{status:response.status,errorCode:'design_request_id_mismatch',errorStage:'response_validation'});
+      return data;
+    }catch(error){
+      if(error.name==='AbortError')throw Object.assign(Error('O serviço de ajuste visual excedeu o tempo limite.'),{status:0,errorCode:'design_request_timeout',errorStage:'response_timeout'});
+      throw error;
+    }finally{clearTimeout(timer)}
+  };
   const refs = session => (state().designReferences || []).filter(item => item.clientId === session.profileId && item.format === 'stories' && item.active !== false);
   const photos = session => { const owner=client(); if(String(owner?.id||'')!==String(session?.profileId||''))return []; return (owner?.assets || []).filter(item => item.mimeType?.startsWith('image/') && item.id && String(item.clientId || session.profileId) === session.profileId); };
   const selectedRef = session => refs(session).find(item => item.id === session.design?.selectedReferenceId);
