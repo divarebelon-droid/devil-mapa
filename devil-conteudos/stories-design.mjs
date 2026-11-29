@@ -191,8 +191,8 @@ export function mountStoriesDesign({api, app, save}) {
       if(event.source!==frame.contentWindow)return;
       if(event.origin!=='https://script.google.com'&&!event.origin.endsWith('.googleusercontent.com'))return;
       const data=event.data;
-      if(!data||typeof data!=='object'||String(data.requestId||'')!==String(payload.requestId||''))return;
-      cleanup();resolve(data);
+      if(!data||typeof data!=='object'||(!Array.isArray(data.patches)&&data.ok!==false))return;
+      cleanup();resolve({...data,requestId:String(payload.requestId||'')});
     };
     frame.name=name;frame.title='';frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
     frame.style.cssText='position:fixed;width:1px;height:1px;left:-10000px;top:-10000px;border:0;opacity:0;pointer-events:none';
