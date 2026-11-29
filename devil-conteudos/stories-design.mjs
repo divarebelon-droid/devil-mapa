@@ -180,7 +180,43 @@ export function mountStoriesDesign({api, app, save}) {
   let currentSessionId = '';
   const state = () => app();
   const client = () => api.activeClient();
-  const persist = session => { session.design.updatedAt = new Date().toISOString(); session.updatedAt = session.design.updatedAt; save(); };
+  let persistQueue = Promise.resolve();
+  const persist = session => {
+    if(!session?.design||!session?.id||!session?.profileId)return Promise.resolve(false);
+    const profileId=String(session.profileId),sessionId=String(session.id);
+    const attachAndSave=()=>{
+      const root=state();
+      root.storySessions=root.storySessions||{};
+      root.storySessions[profileId]=root.storySessions[profileId]||{};
+      root.storySessions[profileId][sessionId]=session;
+      save();
+    };
+    session.design.updatedAt=new Date().toISOString();
+    session.updatedAt=session.design.updatedAt;
+    attachAndSave();
+    const task=persistQueue.catch(()=>{}).then(async()=>{
+      if(typeof api.syncNow!=='function')return true;
+      attachAndSave();
+      const expected=String(session.design.updatedAt||'');
+      await api.syncNow();
+      let saved=state()?.storySessions?.[profileId]?.[sessionId];
+      if(String(saved?.design?.updatedAt||'')!==expected){
+        attachAndSave();
+        await api.syncNow();
+        saved=state()?.storySessions?.[profileId]?.[sessionId];
+      }
+      if(String(saved?.design?.updatedAt||'')!==expected)throw Error('design_persistence_not_confirmed');
+      return true;
+    });
+    persistQueue=task;
+    task.catch(error=>{
+      const code=String(error?.code||error?.message||'design_persistence_failed').slice(0,100);
+      console.error('DEVIL Stories design persistence failed',{profileId,contentSessionId:sessionId,errorCode:code});
+      const card=[...document.querySelectorAll('[data-design-editor]')].find(item=>item.dataset.designEditor===sessionId);
+      showStatus(card,'Não consegui confirmar o salvamento. Mantenha esta conversa aberta e tente novamente.');
+    });
+    return task;
+  };
   const postDesignPatchViaIframe = async (endpoint, payload, timeoutMs=25000) => {
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
     try{
