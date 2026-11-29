@@ -188,7 +188,7 @@ export function mountStoriesDesign({api, app, save}) {
     const cleanup=()=>{if(finished)return;finished=true;clearTimeout(timer);window.removeEventListener('message',onMessage);form.remove();frame.remove();};
     const fail=(message,code='design_transport_failed')=>{cleanup();reject(Object.assign(Error(message),{status:0,errorCode:code,errorStage:'iframe_response'}));};
     const onMessage=event=>{
-      if(event.origin!=='https://script.google.com'&&!event.origin.endsWith('.googleusercontent.com')&&event.origin!=='https://divarebelon-droid.github.io')return;
+      
       const data=event.data;
       if(!data||typeof data!=='object'||String(data.requestId||'')!==String(payload.requestId||''))return;
       if(!Array.isArray(data.patches)&&data.ok!==false)return;
