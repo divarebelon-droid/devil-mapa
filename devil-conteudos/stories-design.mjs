@@ -53,7 +53,8 @@ export function applyDesignPatch(state, patch) {
     else if (key === 'fontSize') layer[key] = clamp(value, 24, 112, layer[key]);
     else if (key === 'color' && /^#[0-9a-f]{6}$/i.test(String(value))) layer.color = String(value);
     else if (key === 'align' && ['left', 'center', 'right'].includes(value)) layer.align = value;
-    else if (key === 'weight' && [400, 500, 600, 700, 800].includes(Number(value))) layer.weight = Number(value);\n    else if (key === 'highlight' && String(value).trim() && String(layer.text||'').toLowerCase().includes(String(value).trim().toLowerCase())) { const text=String(value).trim(),color=String(patch.highlightColor||layer.color); layer.highlights=[...(layer.highlights||[]).filter(item=>String(item.text||'').toLowerCase()!==text.toLowerCase()),{text,color,weight:700}]; }
+    else if (key === 'weight' && [400, 500, 600, 700, 800].includes(Number(value))) layer.weight = Number(value);
+    else if (key === 'highlight' && String(value).trim() && String(layer.text||'').toLowerCase().includes(String(value).trim().toLowerCase())) { const text=String(value).trim(),color=String(patch.highlightColor||layer.color); layer.highlights=[...(layer.highlights||[]).filter(item=>String(item.text||'').toLowerCase()!==text.toLowerCase()),{text,color,weight:700}]; }
   }
   const storyChanges = patch.storyChanges || {};
   for (const [key, value] of Object.entries(storyChanges)) {
