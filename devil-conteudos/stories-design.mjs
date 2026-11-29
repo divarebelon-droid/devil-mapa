@@ -473,11 +473,13 @@ export function mountStoriesDesign({api, app, save}) {
   async function handleSend(session,message){
     if(session.retry?.running){
       const existing=completedRetryReply(session.messages,message);
-      if(existing){session.awaitingRevision=false;session.retry=null;session.pendingMessage='';persist(session);await api.syncNow();return existing.content||'';}
+      if(existing){session.awaitingRevision=false;session.retry=null;session.pendingMessage='';persist(session);Promise.resolve().then(()=>api.syncNow?.()).catch(error=>console.warn('DEVIL Stories sync deferred',{contentSessionId:session.id,errorCode:String(error.errorCode||'sync_failed')}));return existing.content||'';}
     }
     const retry=!!(session.retry?.phase==='design'&&session.retry?.running===true&&session.retry?.status==='running');
     const result=await handleMessage(session,message,{retry});
-    session.messages.push({id:api.uid(),role:'assistant',content:result});session.awaitingRevision=false;session.retry=null;persist(session);await api.syncNow();if(session.design.completedPatch){session.design.completedPatch=null;persist(session);}return result;
+    session.messages.push({id:api.uid(),role:'assistant',content:result});session.awaitingRevision=false;session.retry=null;session.pendingMessage='';if(session.design.completedPatch)session.design.completedPatch=null;persist(session);
+    Promise.resolve().then(()=>api.syncNow?.()).catch(error=>console.warn('DEVIL Stories sync deferred',{contentSessionId:session.id,errorCode:String(error.errorCode||'sync_failed')}));
+    return result;
   }
 
   async function rasterize(session,story){ensureFrozenCopy(session);if(document.fonts?.ready)await document.fonts.ready;
