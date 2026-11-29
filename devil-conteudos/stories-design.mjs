@@ -413,7 +413,7 @@ export function mountStoriesDesign({api, app, save}) {
       d.direction=structuredClone(result.design);d.stories=designs;d.generationPending=false;d.status='ready';d.completedAt=new Date().toISOString();d.reference={id:reference?.id||'',name:reference?.customName||reference?.name||'Direção da marca',styleNumber:reference?.styleNumber||null};d.versions=Array.isArray(d.versions)?d.versions:[];d.versions.push({id:api.uid(),label:'Primeira composição',at:new Date().toISOString(),stories:structuredClone(designs),direction:structuredClone(result.design)});
       if(result.usage)d.usage.push({generationId:d.generationId,stage:'stories_design_direction',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),at:new Date().toISOString()});
       session.messages.push({id:api.uid(),role:'assistant',content:'Montei os Stories com a referência e a identidade do seu perfil. A copy aprovada continua preservada; você pode editar cada peça aqui ou me pedir um ajuste pelo mesmo campo de mensagem.',designComponent:'editor'});
-      d.failedStage='';persist(session);await api.syncNow();renderEditor(session);
+      d.failedStage='';persist(session);renderEditor(session);await api.syncNow();
     } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage=d.failedStage||'design_direction';persist(session);await api.syncNow().catch(()=>{});throw error;}
   }
 
