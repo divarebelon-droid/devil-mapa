@@ -448,7 +448,11 @@ export function mountStoriesDesign({api, app, save}) {
   function renderMessage(message, session, host) {
     if (!session?.design) return;
     if (message.designComponent === 'briefing') renderBrief(session, host);
-    else if (message.designComponent === 'editor') { const card=buildEditorCard(session);card.dataset.designEditor=session.id;host.append(card); }
+    else if (message.designComponent === 'editor') {
+      const latestEditorMessage=(session.messages||[]).filter(item=>item.designComponent==='editor').at(-1);
+      if(latestEditorMessage&&(latestEditorMessage.id||latestEditorMessage) !== (message.id||message))return;
+      const card=buildEditorCard(session);card.dataset.designEditor=session.id;host.append(card);
+    }
   }
 
   function begin(session) {
