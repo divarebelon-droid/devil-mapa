@@ -267,7 +267,13 @@ export function mountStoriesDesign({api, app, save}) {
 
   function buildEditorCard(session) {
     const card = document.createElement('section'); card.className = 'devil-design-editor';
-    const d = session.design, story = d.stories[d.activeStory] || d.stories[0];
+    const d = session.design;
+    d.stories = Array.isArray(d.stories) ? d.stories : [];
+    d.undoStack = Array.isArray(d.undoStack) ? d.undoStack : [];
+    d.redoStack = Array.isArray(d.redoStack) ? d.redoStack : [];
+    d.versions = Array.isArray(d.versions) ? d.versions : [];
+    d.usage = Array.isArray(d.usage) ? d.usage : [];
+    const story = d.stories[d.activeStory] || d.stories[0];
     const top = document.createElement('header'); top.className = 'devil-design-toolbar';
     const title = document.createElement('strong'); title.textContent = 'Design dos Stories';
     const undo = document.createElement('button'); undo.type = 'button'; undo.className = 'button tiny'; undo.dataset.designUndo = 'true'; undo.textContent = 'Desfazer'; undo.disabled = !d.undoStack.length; undo.onclick = () => restore(session, d.undoStack, d.redoStack);
