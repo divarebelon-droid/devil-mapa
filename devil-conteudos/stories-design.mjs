@@ -175,7 +175,7 @@ export function createZip(files) {
 }
 
 export function mountStoriesDesign({api, app, save}) {
-  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261129-design-v2';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
+  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261129-design-v3';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
   let currentSessionId = '';
   const state = () => app();
   const client = () => api.activeClient();
@@ -362,9 +362,10 @@ export function mountStoriesDesign({api, app, save}) {
 
   function renderEditor(session) {
     const log=document.querySelector('#storiesChatLog');
-    const old=[...(log?.querySelectorAll('[data-design-editor]')||[])].find(item=>item.dataset.designEditor===session.id);
     if (!log) return;
-    if (old) {const card=buildEditorCard(session);card.dataset.designEditor=session.id;old.replaceWith(card);}
+    const existing=[...log.querySelectorAll('[data-design-editor]')].filter(item=>item.dataset.designEditor===session.id);
+    const old=existing.shift();
+    if (old) {const card=buildEditorCard(session);card.dataset.designEditor=session.id;old.replaceWith(card);existing.forEach(item=>item.remove());}
     else {const card=buildEditorCard(session);card.dataset.designEditor=session.id;log.append(card);}
   }
 
@@ -423,7 +424,7 @@ export function mountStoriesDesign({api, app, save}) {
     if(/centraliza/.test(text))return {kind:'patch',index,property:'align',value:'center'};
     if(/mais para baixo|desce/.test(text))return {kind:'patch',index,property:'y',delta:4};
     if(/mais para cima|sobe/.test(text))return {kind:'patch',index,property:'y',delta:-4};
-    if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.match(/(?:palavra|destaca(?:r)?\s+)([\p{L}\p{N}]+)/iu)?.[1]||''};
+    if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.match(/(?:\bpalavra\s+|\bdestaca(?:r)?\s+(?:a\s+)?(?:palavra\s+)?)([\p{L}\p{N}]+)/iu)?.[1]||''};
     if(/deixa|deixe|faz|faca|troca|muda|ajusta|melhora|melhor|mais sofisticad|mais clean|mais minimal|mais leve|mais elegante|mais respiro|composicao|composição|cor|fonte|posicao|posição|realca|realça|destaca|usa a mesma foto|varia as fotos/.test(text))return {kind:'aiPatch',index,allowGlobal:/todos os stories|a sequencia toda|a sequência toda|em todas as telas|globalmente/.test(text),request:message};
     return {kind:'chat'};
   }
