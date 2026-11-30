@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
  const copy={sequenceId:'SEQ_X',stories:[{id:'s1',text:'Copy aprovada',point:'Ponto real'}]};
  const design=createDesignState(copy,'session-original');copy.stories[0].text='alterada fora do design';
  assert.equal(design.contentSessionId,'session-original');assert.equal(design.frozenCopy.stories[0].text,'Copy aprovada');
+});
+
+test('legacy encoding repair is display-only and handles single and double mojibake',()=>{
+ const stored='DemonstraÃ§Ã£o · vocÃª';
+ assert.equal(repairLegacyEncodingForDisplay(stored),'Demonstração · você');
+ assert.equal(repairLegacyEncodingForDisplay('CRIAÃ‡ÃƒO'),'CRIAÇÃO');
+ assert.equal(stored,'DemonstraÃ§Ã£o · vocÃª');
+ assert.equal(repairLegacyEncodingForDisplay('Stories prontos'),'Stories prontos');
 });
 
 test('patch changes only approved visual fields on the named story layer',()=>{
