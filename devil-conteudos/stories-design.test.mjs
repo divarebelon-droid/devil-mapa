@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,createOverlayImage} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,createOverlayImage,suggestTextLayerY} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
@@ -21,8 +21,8 @@ test('layout retains all approved stories and rejects photo ids outside the prof
 });
 
 test('photo ranking keeps the most relevant profile assets and enforces the context limit',()=>{
- const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reunião consultoria':'Foto '+index,photoDescription:index===31?'mesa de reunião e planejamento estratégico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reunião']:[]}));
- const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'Reunião de planejamento'}],'',24);
+ const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reuniÃ£o consultoria':'Foto '+index,photoDescription:index===31?'mesa de reuniÃ£o e planejamento estratÃ©gico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reuniÃ£o']:[]}));
+ const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'ReuniÃ£o de planejamento'}],'',24);
  assert.equal(ranked.length,24);assert.equal(ranked[0].id,'photo-31');
 });
 
@@ -34,7 +34,7 @@ test('visual layer metadata carries reference background mode without changing c
 
 test('reference-aware layout uses sequence point and white band without changing approved copy',()=>{
  const copy={stories:[{id:'s1',headline:'',point:'Ponto de Partida',text:'Copy aprovada'}]};
- const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'Título centralizado na parte superior. A frase fica em uma faixa branca.');
+ const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'TÃ­tulo centralizado na parte superior. A frase fica em uma faixa branca.');
  assert.equal(result[0].layers[0].text,'Ponto de Partida');
  assert.equal(result[0].layers[0].y,16);
  assert.equal(result[0].layers[1].backgroundMode,'solid');
@@ -95,7 +95,7 @@ test('text bands validate palette color and support translucent, solid and none 
 });
 
 test('splitting a visual text layer creates an independent second block without touching frozen copy',()=>{
- const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusão.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
+ const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusÃ£o.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
  const second=splitTextLayer(layer,()=> 'text-two');assert.ok(second);assert.equal(second.id,'text-two');assert.equal(layer.text+' '+second.text,original);assert.notEqual(second,layer);assert.equal(second.x,50);assert.ok(second.y>layer.y);
 });
 
@@ -103,6 +103,12 @@ test('overlay image metadata is isolated and has editable position and size defa
  const overlay=createOverlayImage({id:'profile-photo-1',name:'Depoimento.png'},()=> 'overlay-1');
  assert.deepEqual(overlay,{id:'overlay-1',assetId:'profile-photo-1',name:'Depoimento.png',x:50,y:50,width:34,borderRadius:3,borderColor:'#ffffff',borderWidth:0,shadow:true});
  assert.equal(createOverlayImage({name:'sem id'}),null);
+});
+
+test('new text blocks start in the largest free vertical gap',()=>{
+ assert.equal(suggestTextLayerY([{y:16},{y:72}]),44);
+ assert.equal(suggestTextLayerY([{y:16},{y:44},{y:72}]),30);
+ assert.equal(suggestTextLayerY([]),50);
 });
 
 test('interrupted Stories request recovers as same-session retry without replaying message',()=>{const session={id:'session-1',awaitingRevision:true,pendingMessage:'montar',retry:{phase:'design',message:'montar',running:false}};assert.equal(recoverOrphanedStoriesRequest(session),true);assert.equal(session.awaitingRevision,false);assert.equal(session.pendingMessage,'');assert.equal(session.retry.status,'failed');assert.equal(session.retry.message,'montar');assert.equal(session.id,'session-1');assert.equal(recoverOrphanedStoriesRequest(session),false);const running={awaitingRevision:true,retry:{message:'montar',running:true}};assert.equal(recoverOrphanedStoriesRequest(running),false);assert.equal(running.awaitingRevision,true);const inFlight={awaitingRevision:true,retry:{message:'montar',status:'running',running:false}};assert.equal(recoverOrphanedStoriesRequest(inFlight),false);assert.equal(inFlight.awaitingRevision,true);const interruptedDesign={id:'same-session',awaitingRevision:false,pendingMessage:'montar',retry:{phase:'design',message:'montar',status:'failed',running:false},design:{status:'generating',generationId:'same-generation',generationPending:true}};assert.equal(recoverOrphanedStoriesRequest(interruptedDesign),true);assert.equal(interruptedDesign.design.status,'error');assert.equal(interruptedDesign.design.generationId,'same-generation');assert.equal(interruptedDesign.design.generationPending,false)});
