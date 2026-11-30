@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,createOverlayImage,suggestTextLayerY} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
@@ -108,6 +108,20 @@ test('overlay image metadata is isolated and has editable position and size defa
  const overlay=createOverlayImage({id:'profile-photo-1',name:'Depoimento.png'},()=> 'overlay-1');
  assert.deepEqual(overlay,{id:'overlay-1',assetId:'profile-photo-1',name:'Depoimento.png',x:50,y:50,width:34,borderRadius:3,borderColor:'#ffffff',borderWidth:0,shadow:true});
  assert.equal(createOverlayImage({name:'sem id'}),null);
+});
+
+test('split text blocks are laid out without overlapping and stay inside the Story canvas',()=>{
+ for(const y of [72,88]){
+  const first={id:'active',text:'Quero saber como você enxerga isso.',fontSize:66,width:88,y,backgroundMode:'translucent',boxPadding:14};
+  const story=[{id:'headline',text:'Ponto Intermediário',fontSize:54,width:84,y:16},{id:'other',text:'Este é um bloco independente de texto.',fontSize:48,width:84,y:44},first];
+  const candidate=structuredClone(first),second=splitTextLayer(candidate,()=> 'second');
+  assert.ok(second);
+  const positions=positionSplitTextLayers(story,candidate,second);
+  assert.ok(positions.secondY-positions.firstY>=12);
+  assert.ok(positions.secondY<=88);
+  assert.equal(candidate.y,positions.firstY);
+  assert.equal(second.y,positions.secondY);
+ }
 });
 
 test('new text blocks start in the largest free vertical gap',()=>{
