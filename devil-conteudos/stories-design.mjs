@@ -2,6 +2,112 @@ const DESIGN_VERSION = 1;
 const STORY_W = 1080;
 const STORY_H = 1920;
 
+export const STORY_FONT_PRESETS = Object.freeze({
+  profile: { label: 'Fonte do perfil', family: '' },
+  classic: { label: 'Classic · inspirado no Instagram', family: 'Arial, Helvetica, sans-serif' },
+  modern: { label: 'Modern · inspirado no Instagram', family: 'Trebuchet MS, Arial, sans-serif' },
+  deco: { label: 'Deco · inspirado no Instagram', family: 'Georgia, Times New Roman, serif' },
+  typewriter: { label: 'Typewriter · inspirado no Instagram', family: 'Courier New, monospace' },
+  strong: { label: 'Strong · inspirado no Instagram', family: 'Arial Black, Impact, sans-serif' }
+});
+
+export function resolveStoryFont(preset, profileFont = 'Arial, sans-serif') {
+  const selected = STORY_FONT_PRESETS[preset] || STORY_FONT_PRESETS.profile;
+  return selected.family || profileFont || 'Arial, sans-serif';
+}
+
+export function resolveTextBandColor(color, mode) {
+  const match=String(color||'').match(/^#([0-9a-f]{6})$/i);
+  if(!match)return mode==='translucent'?'rgba(36,26,51,.76)':(color||'rgba(15,15,15,.92)');
+  const value=match[1],r=parseInt(value.slice(0,2),16),g=parseInt(value.slice(2,4),16),b=parseInt(value.slice(4,6),16);
+  return mode==='translucent'?`rgba(${r},${g},${b},.76)`:`rgb(${r},${g},${b})`;
+}
+
+export function resolveCanvasStoryFont(preset, profileFont, fonts) {
+  const desired=resolveStoryFont(preset,profileFont);
+  if(preset&&preset!=='profile')return desired;
+  return fonts&&!fonts.check(`500 14px "${desired.replace(/"/g,'')}"`)?'Arial':desired;
+}
+
+export function canvasFontSpec(weight, size, family) {
+  const families=String(family||'Arial, sans-serif').split(',').map(name=>name.trim().replace(/^["']|["']$/g,'')).filter(Boolean).map(name=>/^[a-z-]+$/i.test(name)?name:'"'+name.replace(/"/g,'')+'"');
+  return `${Number(weight)||400} ${Number(size)||16}px ${families.join(', ')||'Arial, sans-serif'}`;
+}
+
+export function readableTextColor(background) {
+  const match=String(background||'').match(/^#([0-9a-f]{6})$/i);
+  if(!match)return '#ffffff';
+  const channels=[0,2,4].map(index=>parseInt(match[1].slice(index,index+2),16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
+  const luminance=.2126*channels[0]+.7152*channels[1]+.0722*channels[2];
+  return luminance>.42?'#1d1b18':'#ffffff';
+}
+
+function contrastRatio(first, second) {
+  const luminance=color=>{const match=String(color||'').match(/^#([0-9a-f]{6})$/i);if(!match)return 0;const channels=[0,2,4].map(index=>parseInt(match[1].slice(index,index+2),16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]};
+  const values=[luminance(first),luminance(second)];return (Math.max(...values)+.05)/(Math.min(...values)+.05);
+}
+
+export function applyStoryFontPreset(stories, preset, { storyIndex = null, layerId = null } = {}) {
+  if (!STORY_FONT_PRESETS[preset]) return 0;
+  let changed = 0;
+  for (const [index, story] of (stories || []).entries()) {
+    if (storyIndex !== null && index !== storyIndex) continue;
+    for (const layer of story.layers || []) {
+      if (layerId && layer.id !== layerId) continue;
+      layer.fontPreset = preset;
+      changed++;
+    }
+  }
+  return changed;
+}
+
+export function applyTextBackground(stories, { mode = 'none', color = '', storyIndex = null, layerId = null } = {}) {
+  if (!['none', 'solid', 'translucent'].includes(mode)) return 0;
+  if (color && !/^#[0-9a-f]{6}$/i.test(String(color))) return 0;
+  let changed = 0;
+  for (const [index, story] of (stories || []).entries()) {
+    if (storyIndex !== null && index !== storyIndex) continue;
+    for (const layer of story.layers || []) {
+      if (layerId && layer.id !== layerId) continue;
+      layer.backgroundMode = mode;
+      layer.backgroundColor = mode === 'none' ? '' : (color || layer.backgroundColor || '#241a33');
+      layer.boxPadding = mode === 'none' ? 0 : Math.max(8, Number(layer.boxPadding) || 12);
+      changed++;
+    }
+  }
+  return changed;
+}
+
+export function splitTextLayer(layer, createId = () => 'text-extra') {
+  const value = String(layer?.text || '');
+  if (!layer || value.trim().length < 2) return null;
+  const sentences = [...value.matchAll(/[.!?…](?:["'”’)]*)\s+/g)];
+  const midpoint = Math.floor(value.length / 2);
+  const boundaries = sentences.map(match => match.index + match[0].length).filter(index => index > 0 && index < value.length);
+  let cut = boundaries.sort((a, b) => Math.abs(a - midpoint) - Math.abs(b - midpoint))[0];
+  if (!cut) {
+    const spaces = [...value.matchAll(/\s+/g)].map(match => match.index + Math.floor(match[0].length / 2)).filter(index => index > 0 && index < value.length);
+    cut = spaces.sort((a, b) => Math.abs(a - midpoint) - Math.abs(b - midpoint))[0];
+  }
+  if (!cut) return null;
+  const firstText = value.slice(0, cut).trimEnd();
+  const secondText = value.slice(cut).trimStart();
+  if (!firstText || !secondText) return null;
+  layer.text = firstText;
+  const second = structuredClone(layer);
+  second.id = String(createId());
+  second.text = secondText;
+  second.x = 50;
+  second.y = Math.min(88, Math.max(Number(layer.y) + 18, 58));
+  second.highlights = [];
+  return second;
+}
+
+export function createOverlayImage(asset, createId = () => 'overlay-image') {
+  if (!asset?.id) return null;
+  return { id: String(createId()), assetId: String(asset.id), name: String(asset.name || 'Imagem'), x: 50, y: 50, width: 34, borderRadius: 3, borderColor: '#ffffff', borderWidth: 0, shadow: true };
+}
+
 export function createDesignState(copy, sessionId) {
   const frozenCopy = structuredClone(copy || {});
   return {
@@ -45,7 +151,7 @@ export function applyDesignPatch(state, patch) {
   if (!story) return false;
   const layer = story.layers?.find(item => item.id === patch.layerId);
   if (!layer) return false;
-  const allowed = new Set(['x', 'y', 'width', 'fontSize', 'color', 'align', 'weight', 'highlight']);
+  const allowed = new Set(['x', 'y', 'width', 'fontSize', 'color', 'align', 'weight', 'highlight', 'fontPreset', 'backgroundMode', 'backgroundColor', 'boxPadding']);
   for (const [key, value] of Object.entries(patch.changes || {})) {
     if (!allowed.has(key)) continue;
     if (key === 'x' || key === 'y') layer[key] = clamp(value, 5, 95, layer[key]);
@@ -55,6 +161,10 @@ export function applyDesignPatch(state, patch) {
     else if (key === 'align' && ['left', 'center', 'right'].includes(value)) layer.align = value;
     else if (key === 'weight' && [400, 500, 600, 700, 800].includes(Number(value))) layer.weight = Number(value);
     else if (key === 'highlight' && String(value).trim() && String(layer.text||'').toLowerCase().includes(String(value).trim().toLowerCase())) { const text=String(value).trim(),color=String(patch.highlightColor||layer.color); layer.highlights=[...(layer.highlights||[]).filter(item=>String(item.text||'').toLowerCase()!==text.toLowerCase()),{text,color,weight:700}]; }
+    else if (key === 'fontPreset' && STORY_FONT_PRESETS[value]) layer.fontPreset = value;
+    else if (key === 'backgroundMode' && ['none', 'solid', 'translucent'].includes(value)) layer.backgroundMode = value;
+    else if (key === 'backgroundColor' && /^#[0-9a-f]{6}$/i.test(String(value))) layer.backgroundColor = String(value);
+    else if (key === 'boxPadding') layer.boxPadding = clamp(value, 0, 20, layer.boxPadding || 0);
   }
   const storyChanges = patch.storyChanges || {};
   for (const [key, value] of Object.entries(storyChanges)) {
@@ -104,7 +214,7 @@ function makeLayer(id, text, layout, defaults) {
     width,
     fontSize: clamp((layout?.[id + 'Size'] || defaults.fontSize) * 6, 28, 112, defaults.fontSize),
     color: defaults.color, align: ['left', 'center', 'right'].includes(layout?.align) ? layout.align : defaults.align,
-    weight: id === 'headline' ? 700 : 500,
+    weight: id === 'headline' ? 700 : 500, fontPreset: 'profile',
     backgroundMode: defaults.backgroundMode || 'none', backgroundColor: defaults.backgroundColor || '', boxPadding: clamp(defaults.boxPadding,0,20,0)
   };
 }
@@ -149,6 +259,7 @@ export function layoutStories(copy, direction, brand, allowedPhotoIds = null, re
       photoX: 50,
       photoY: 50,
       overlay: 0.32,
+      overlays: [],
       layers: [
         makeLayer('headline', visualHeadline, layout, {x: 50, y: 16, width: 84, fontSize: 66, color: textColor || primary, align: 'center',backgroundMode:'none',boxPadding:0}),
         makeLayer('text', textOf(source), layout, {x: 50, y: 40, width: 88, fontSize: 54, color: whiteMessageBand ? secondary : textColor, align: 'center',backgroundMode:whiteMessageBand ? 'solid' : (layout.backgroundMode||'none'),backgroundColor:whiteMessageBand ? textColor : '',boxPadding:whiteMessageBand ? 14 : (layout.boxPadding||0)})
@@ -196,7 +307,7 @@ export function createZip(files) {
 }
 
 export function mountStoriesDesign({api, app, save}) {
-  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261129-design-v4';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
+  if(!document.querySelector('[data-devil-stories-design-css]')){const link=document.createElement('link');link.rel='stylesheet';link.href='./stories-design.css?v=20261130-design-v5';link.dataset.devilStoriesDesignCss='true';document.head.append(link);}
   let currentSessionId = '';
   const state = () => app();
   const client = () => api.activeClient();
@@ -252,9 +363,43 @@ export function mountStoriesDesign({api, app, save}) {
   };
   const refs = session => (state().designReferences || []).filter(item => item.clientId === session.profileId && item.format === 'stories' && item.active !== false);
   const photos = session => { const owner=client(); if(String(owner?.id||'')!==String(session?.profileId||''))return []; return (owner?.assets || []).filter(item => item.mimeType?.startsWith('image/') && item.id && String(item.clientId || session.profileId) === session.profileId); };
+  const editorAssets = session => [...photos(session), ...(session?.design?.uploadedAssets || []).filter(item => item.clientId === session.profileId && item.mimeType?.startsWith('image/'))];
   const selectedRef = session => refs(session).find(item => item.id === session.design?.selectedReferenceId);
   const referenceAnalysisTasks = new Map();
   const ensureFrozenCopy = session => {if(!session?.design?.frozenCopy)return false;const current=JSON.stringify(session.design.frozenCopy);if(session.design.originalCopyHash&&current!==session.design.originalCopyHash)throw Error('A copy aprovada foi alterada fora da camada visual.');deepFreeze(session.design.frozenCopy);return true;};
+
+  function photoPicker(session, selectedId, onPick, label='Escolher uma foto', openKey='photoPickerOpen') {
+    const details=document.createElement('details');details.className='devil-design-photo-picker';
+    if(session.design[openKey])details.open=true;
+    const summary=document.createElement('summary');summary.textContent=label;details.append(summary);
+    const grid=document.createElement('div');grid.className='devil-design-photo-grid';
+    const activeStory=session.design.stories?.[session.design.activeStory]||{};
+    const assets=rankDesignPhotos(editorAssets(session),[{point:activeStory.point,headline:activeStory.visualHeadline,text:(activeStory.layers||[]).map(layer=>layer.text).join(' ')}],session.design.preferences,48);
+    if(!assets.length){const empty=document.createElement('p');empty.className='micro';empty.textContent='Ainda não há imagens disponíveis neste perfil.';grid.append(empty);}
+    for(const asset of assets){
+      const button=document.createElement('button');button.type='button';button.className='devil-design-photo-option'+(asset.id===selectedId?' is-selected':'');button.setAttribute('aria-label','Selecionar '+String(asset.name||'imagem'));
+      const img=document.createElement('img');img.alt='';img.loading='lazy';img.className='devil-design-photo-thumb';
+      const name=document.createElement('span');name.className='devil-design-photo-name';name.textContent=String(asset.name||'Imagem');
+      const description=document.createElement('small');description.textContent=String(asset.photoDescription||asset.photoCategory||asset.mimeType||'Imagem do perfil').slice(0,90);
+      button.append(img,name,description);button.onclick=()=>onPick(asset);
+      api.getFileUrl(asset.id).then(url=>{if(url&&img.isConnected)img.src=url}).catch(()=>{});grid.append(button);
+    }
+    details.append(grid);return details;
+  }
+
+  function makeTextLayer(text, id, brand, y=70) {
+    return {id:String(id),text:String(text||''),x:50,y:clamp(y,8,90,70),width:84,fontSize:48,color:brand?.text||brand?.colors?.text||'#fff8f1',align:'center',weight:500,fontPreset:'profile',backgroundMode:'none',backgroundColor:'',boxPadding:0,highlights:[]};
+  }
+
+  async function uploadDesignImage(session,file){
+    const owner=client();if(!owner||String(owner.id)!==String(session.profileId))throw Error('O perfil ativo não corresponde a esta criação.');
+    if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file?.type))throw Error('Escolha uma imagem PNG, JPG, WEBP ou GIF.');
+    if(file.size>12*1024*1024)throw Error('A imagem precisa ter até 12 MB.');
+    const id=api.uid();await api.putFile(id,file,file.name);
+    session.design.uploadedAssets=Array.isArray(session.design.uploadedAssets)?session.design.uploadedAssets:[];
+    session.design.uploadedAssets.push({id,clientId:String(session.profileId),name:String(file.name||'Imagem'),mimeType:file.type,createdAt:new Date().toISOString()});
+    persist(session);await api.syncNow?.();return session.design.uploadedAssets.at(-1);
+  }
 
   async function attachAttachments(session,attachments=[]){
     const c=client();if(!c||String(c.id)!==String(session.profileId))throw Error('O perfil ativo não corresponde ao da sessão.');
@@ -359,12 +504,12 @@ export function mountStoriesDesign({api, app, save}) {
     card.append(nav);
     const workspace = document.createElement('div'); workspace.className = 'devil-design-workspace';
     const stage = document.createElement('div'); stage.className = 'devil-design-stage'; stage.dataset.storyIndex = String(d.activeStory); stage.style.backgroundColor = story.background || '#292724'; stage.style.setProperty('--story-overlay', String(story.overlay ?? .32));
-    const photo = photos(session).find(item => item.id === story.photoAssetId);
+    const photo = editorAssets(session).find(item => item.id === story.photoAssetId);
     if (photo) api.getFileUrl(photo.id).then(url => { if (!url||!stage.isConnected)return;stage.style.setProperty('--story-photo', 'url("' + url.replace(/"/g, '%22') + '")');const image=new Image();image.onload=()=>{if(!stage.isConnected)return;const rect=stage.getBoundingClientRect(),scale=Math.max(rect.width/image.naturalWidth,rect.height/image.naturalHeight)*(story.photoScale||1);stage.style.backgroundPosition='center, '+(story.photoX??50)+'% '+(story.photoY??50)+'%';stage.style.backgroundSize='cover, '+Math.round(image.naturalWidth*scale)+'px '+Math.round(image.naturalHeight*scale)+'px';};image.src=url; }).catch(() => {});
     for (const layer of story.layers) {
       const item = document.createElement('div'); item.className = 'devil-design-layer' + (d.activeLayer === layer.id ? ' is-selected' : ''); item.dataset.layerId = layer.id; item.dataset.bg=layer.backgroundMode||'none'; item.style.setProperty('--layer-padding',(Number(layer.boxPadding||0)/10)+'cqw');
       item.contentEditable = 'true'; item.spellcheck = false; item.textContent = layer.text;
-      Object.assign(item.style, {left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', color: layer.color, backgroundColor:layer.backgroundColor||'', fontSize: (layer.fontSize / 10) + 'cqw', fontWeight: String(layer.weight), textAlign: layer.align,fontFamily:client()?.branding?.fontFamily||'inherit'});
+      Object.assign(item.style, {left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', color: layer.color, backgroundColor:layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'?resolveTextBandColor(layer.backgroundColor||'#241a33',layer.backgroundMode):'', fontSize: (layer.fontSize / 10) + 'cqw', fontWeight: String(layer.weight), textAlign: layer.align,fontFamily:resolveStoryFont(layer.fontPreset,client()?.branding?.fontFamily||'inherit'),padding:layer.backgroundMode&&layer.backgroundMode!=='none'?`${Number(layer.boxPadding||8)/10}cqw`:'3px 5px',zIndex:'2'});
       applyHighlights(item,layer);
       item.onclick = () => { d.activeLayer = layer.id; renderEditor(session); };
       item.onblur = () => {
@@ -401,21 +546,54 @@ export function mountStoriesDesign({api, app, save}) {
       move.onpointerup=finishDrag;move.onpointercancel=finishDrag;
       stage.append(move);
     }
+    for(const overlay of (story.overlays||[])){
+      const asset=editorAssets(session).find(item=>String(item.id)===String(overlay.assetId));if(!asset)continue;
+      const img=document.createElement('img');img.className='devil-design-overlay-image';img.alt=asset.name||overlay.name||'Imagem sobreposta';img.draggable=false;img.dataset.overlayId=overlay.id;
+      Object.assign(img.style,{left:(overlay.x??50)+'%',top:(overlay.y??50)+'%',width:(overlay.width??34)+'%',borderRadius:(overlay.borderRadius??3)+'%',border:(Number(overlay.borderWidth||0)?`${overlay.borderWidth}px solid ${overlay.borderColor||'#fff'}`:'none'),boxShadow:overlay.shadow?'0 8px 24px rgba(0,0,0,.28)':'none'});
+      img.onclick=()=>{d.activeOverlay=overlay.id;renderEditor(session)};
+      api.getFileUrl(asset.id).then(url=>{if(url&&img.isConnected)img.src=url}).catch(()=>{});stage.append(img);
+      if(d.activeOverlay===overlay.id){const move=document.createElement('button');move.type='button';move.className='devil-design-layer-move devil-design-overlay-move';move.textContent='?';move.setAttribute('aria-label','Mover imagem sobreposta');move.style.left=(overlay.x??50)+'%';move.style.top=(overlay.y??50)+'%';let drag=null;move.onpointerdown=e=>{e.preventDefault();record(session,'Imagem extra reposicionada');drag={x:e.clientX,y:e.clientY,left:overlay.x??50,top:overlay.y??50};move.setPointerCapture(e.pointerId)};move.onpointermove=e=>{if(!drag)return;const rect=stage.getBoundingClientRect();overlay.x=clamp(drag.left+(e.clientX-drag.x)*100/rect.width,5,95,drag.left);overlay.y=clamp(drag.top+(e.clientY-drag.y)*100/rect.height,5,95,drag.top);img.style.left=overlay.x+'%';img.style.top=overlay.y+'%';move.style.left=overlay.x+'%';move.style.top=overlay.y+'%'};move.onpointerup=()=>{if(!drag)return;drag=null;persist(session);renderEditor(session)};stage.append(move)}
+    }
     const safe = document.createElement('div'); safe.className = 'devil-design-safe-note'; safe.textContent = 'Área livre para adicionar a figurinha nativa do Instagram'; stage.append(safe);
     const download = document.createElement('button'); download.type='button'; download.className='button tiny devil-design-single'; download.textContent='Baixar este Story'; download.onclick=()=>exportOne(session,story).then(()=>{if(d.fontWarning)showStatus(card,'A fonte “'+d.fontWarning+'” não está disponível neste navegador; o PNG foi exportado com uma substituta legível.')}).catch(()=>showStatus(card,'Não consegui exportar este Story. O design continua salvo.'));
     workspace.append(stage);
     const controls = document.createElement('div'); controls.className='devil-design-controls';
     const active = story.layers.find(layer=>layer.id===d.activeLayer) || story.layers.at(-1);
+    const layerActions=document.createElement('div');layerActions.className='devil-design-layer-actions';
+    const layerSelect=document.createElement('select');layerSelect.setAttribute('aria-label','Bloco de texto selecionado');story.layers.forEach((layer,index)=>layerSelect.add(new Option(`Bloco ${index+1} · ${String(layer.text||'').slice(0,28)}`,layer.id)));layerSelect.value=active.id;layerSelect.onchange=()=>{d.activeLayer=layerSelect.value;renderEditor(session)};
+    const layerButton=(label,action,disabled=false)=>{const button=document.createElement('button');button.type='button';button.className='button tiny';button.textContent=label;button.disabled=disabled;button.onclick=action;return button};
+    layerActions.append(layerSelect,layerButton('Adicionar bloco',()=>mutate(session,'Bloco de texto adicionado',()=>{const layer=makeTextLayer('Novo texto',api.uid(),client()?.branding,78);story.layers.push(layer);d.activeLayer=layer.id})),layerButton('Duplicar bloco',()=>mutate(session,'Bloco de texto duplicado',()=>{const next=structuredClone(active);next.id=api.uid();next.y=Math.min(88,Number(active.y)+12);story.layers.push(next);d.activeLayer=next.id})),layerButton('Dividir texto',()=>{const candidate=structuredClone(active),second=splitTextLayer(candidate,api.uid);if(!second){showStatus(card,'Esse texto é curto demais para dividir automaticamente. Adicione um bloco para escrever o complemento.');return}mutate(session,'Texto dividido em blocos',()=>{active.text=candidate.text;const index=story.layers.indexOf(active);story.layers.splice(index+1,0,second);d.activeLayer=second.id})},String(active.text||'').trim().length<12),layerButton('Remover bloco',()=>mutate(session,'Bloco de texto removido',()=>{if(story.layers.length>1){story.layers=story.layers.filter(layer=>layer.id!==active.id);d.activeLayer=story.layers.at(-1).id}}),story.layers.length<2));controls.append(layerActions);
+    const globalControls=document.createElement('div');globalControls.className='devil-design-global-controls';
+    const globalFont=document.createElement('select');globalFont.setAttribute('aria-label','Fonte para todos os Stories');for(const [key,value] of Object.entries(STORY_FONT_PRESETS))globalFont.add(new Option(value.label,key));globalFont.value=d.globalFontPreset||'profile';
+    const applyFont=layerButton('Aplicar a todos',()=>mutate(session,'Fonte aplicada a todos os Stories',()=>{d.globalFontPreset=globalFont.value;applyStoryFontPreset(d.stories,globalFont.value)}));
+    const globalBg=document.createElement('select');globalBg.setAttribute('aria-label','Fundo do texto para todos');[['none','Sem fundo'],['solid','Faixa sólida'],['translucent','Faixa translúcida']].forEach(([value,label])=>globalBg.add(new Option(label,value)));
+    const globalBgColor=document.createElement('input');globalBgColor.type='color';globalBgColor.setAttribute('aria-label','Cor do fundo global');globalBgColor.value=active.backgroundColor||client()?.branding?.secondary||'#241a33';
+    const applyBg=layerButton('Aplicar fundo a todos',()=>mutate(session,'Fundo aplicado a todos os Stories',()=>{applyTextBackground(d.stories,{mode:globalBg.value,color:globalBgColor.value});if(globalBg.value!=='none')for(const part of d.stories)for(const layer of part.layers||[])if(contrastRatio(globalBgColor.value,layer.color)<4.5)layer.color=readableTextColor(globalBgColor.value)}));
+    const fontLabel=document.createElement('span');fontLabel.className='devil-design-control-label';fontLabel.textContent='Fonte global';const bandLabel=document.createElement('span');bandLabel.className='devil-design-control-label';bandLabel.textContent='Fundo global';
+    globalControls.append(fontLabel,globalFont,applyFont,bandLabel,globalBg,globalBgColor,applyBg);controls.append(globalControls);
     controls.append(field('Texto visual', 'textarea', active.text, value => mutate(session,'Texto visual editado',()=>active.text=value)));
+    controls.append(field('Fonte deste bloco','select',active.fontPreset||'profile',value=>mutate(session,'Fonte do bloco alterada',()=>active.fontPreset=value),Object.keys(STORY_FONT_PRESETS),Object.values(STORY_FONT_PRESETS).map(item=>item.label)));
+    controls.append(field('Fundo deste bloco','select',active.backgroundMode||'none',value=>mutate(session,'Fundo do texto alterado',()=>{active.backgroundMode=value;active.backgroundColor=value==='none'?'':(active.backgroundColor||client()?.branding?.secondary||'#241a33');active.boxPadding=value==='none'?0:12}),['none','solid','translucent'],['Sem fundo','Faixa sólida','Faixa translúcida']));
+    controls.append(field('Cor do fundo do texto','color',active.backgroundColor||client()?.branding?.secondary||'#241a33',value=>mutate(session,'Cor do fundo do texto alterada',()=>{active.backgroundColor=value;if(active.backgroundMode==='none')active.backgroundMode='solid';if(contrastRatio(value,active.color)<4.5)active.color=readableTextColor(value)})));
     controls.append(range('Tamanho da fonte',28,112,active.fontSize,value=>mutate(session,'Tamanho da fonte alterado',()=>active.fontSize=value)));
     controls.append(range('Posição horizontal',5,95,active.x,value=>mutate(session,'Posição horizontal alterada',()=>active.x=value)));
     controls.append(range('Posição vertical',8,90,active.y,value=>mutate(session,'Posição vertical alterada',()=>active.y=value)));
     controls.append(field('Cor do texto','color',active.color,value=>mutate(session,'Cor do texto alterada',()=>active.color=value)));
+    controls.append(field('Palavras em destaque (separe por vírgula)','text',(active.highlights||[]).map(item=>item.text).join(', '),value=>mutate(session,'Palavras destacadas alteradas',()=>{const brandColor=client()?.branding?.primary||client()?.branding?.colors?.primary||'#d6c29b',old=new Map((active.highlights||[]).map(item=>[String(item.text).toLowerCase(),item]));active.highlights=value.split(',').map(item=>item.trim()).filter(Boolean).map(text=>({...old.get(text.toLowerCase()),text,color:old.get(text.toLowerCase())?.color||brandColor,weight:old.get(text.toLowerCase())?.weight||700}))})));
     controls.append(field('Alinhamento','select',active.align,value=>mutate(session,'Alinhamento alterado',()=>active.align=value),['left','center','right']));
     controls.append(range('Largura do bloco',30,92,active.width,value=>mutate(session,'Largura do bloco alterada',()=>active.width=value)));
     controls.append(field('Cor do fundo','color',story.background,value=>mutate(session,'Cor do fundo alterada',()=>story.background=value)));
     controls.append(field('Peso da fonte','select',String(active.weight),value=>mutate(session,'Peso da fonte alterado',()=>active.weight=Number(value)),['400','500','600','700','800'],['Regular','Médio','Semibold','Negrito','Extra negrito']));
-    controls.append(field('Fotografia do perfil','select',story.photoAssetId||'',value=>mutate(session,'Fotografia alterada',()=>story.photoAssetId=value),['',...photos(session).map(item=>item.id)],['Sem fotografia',...photos(session).map(item=>item.name)]));
+    const photoControl=photoPicker(session,story.photoAssetId||'',asset=>mutate(session,'Fotografia alterada',()=>story.photoAssetId=asset.id),'Trocar fotografia deste Story');controls.append(photoControl);
+    const overlayActions=document.createElement('div');overlayActions.className='devil-design-overlay-actions';
+    const overlaySelect=document.createElement('select');overlaySelect.setAttribute('aria-label','Imagem sobreposta selecionada');overlaySelect.add(new Option('Selecionar imagem sobreposta',''));(story.overlays||[]).forEach((item,index)=>overlaySelect.add(new Option(`${index+1}. ${item.name||'Imagem'}`,item.id)));overlaySelect.value=d.activeOverlay||'';overlaySelect.onchange=()=>{d.activeOverlay=overlaySelect.value;renderEditor(session)};
+    const addOverlay=layerButton('Adicionar imagem',()=>{fileInput.click()});
+    const fileInput=document.createElement('input');fileInput.type='file';fileInput.accept='image/png,image/jpeg,image/webp,image/gif';fileInput.hidden=true;fileInput.onchange=async()=>{const file=fileInput.files?.[0];if(!file)return;try{const asset=await uploadDesignImage(session,file);mutate(session,activeOverlay?'Imagem sobreposta trocada':'Imagem sobreposta adicionada',()=>{story.overlays=Array.isArray(story.overlays)?story.overlays:[];if(activeOverlay)activeOverlay.assetId=asset.id;else{const overlay=createOverlayImage(asset,api.uid);story.overlays.push(overlay);d.activeOverlay=overlay.id}})}catch(error){showStatus(card,error.message||'Não consegui adicionar essa imagem.')}finally{fileInput.value=''}};
+    const profileOverlay=layerButton('Escolher da galeria',()=>{const picker=controls.querySelector('.devil-design-overlay-picker');if(picker){picker.open=!picker.open;session.design.overlayPickerOpen=picker.open;picker.scrollIntoView({block:'nearest'});}});
+    overlayActions.append(overlaySelect,addOverlay,profileOverlay,fileInput);controls.append(overlayActions);
+    const activeOverlay=(story.overlays||[]).find(item=>item.id===d.activeOverlay);
+    if(activeOverlay){controls.append(range('Largura da imagem extra',10,85,activeOverlay.width,value=>mutate(session,'Tamanho da imagem extra alterado',()=>activeOverlay.width=value)));controls.append(range('Posição horizontal da imagem extra',5,95,activeOverlay.x,value=>mutate(session,'Posição da imagem extra alterada',()=>activeOverlay.x=value)));controls.append(range('Posição vertical da imagem extra',5,95,activeOverlay.y,value=>mutate(session,'Posição da imagem extra alterada',()=>activeOverlay.y=value)));controls.append(range('Arredondamento da imagem',0,20,activeOverlay.borderRadius,value=>mutate(session,'Borda da imagem extra alterada',()=>activeOverlay.borderRadius=value)));controls.append(field('Cor da borda','color',activeOverlay.borderColor||'#ffffff',value=>mutate(session,'Cor da borda alterada',()=>{activeOverlay.borderColor=value;activeOverlay.borderWidth=2})));controls.append(layerButton(activeOverlay.shadow?'Remover sombra':'Adicionar sombra',()=>mutate(session,'Sombra da imagem alterada',()=>activeOverlay.shadow=!activeOverlay.shadow)));controls.append(layerButton('Trocar imagem extra',()=>{const picker=controls.querySelector('.devil-design-overlay-picker');if(picker)picker.open=!picker.open}));controls.append(layerButton('Remover imagem extra',()=>mutate(session,'Imagem extra removida',()=>{story.overlays=story.overlays.filter(item=>item.id!==activeOverlay.id);d.activeOverlay=''})));}
+    const overlayPicker=photoPicker(session,activeOverlay?.assetId||'',asset=>mutate(session,activeOverlay?'Imagem extra trocada':'Imagem extra adicionada',()=>{story.overlays=Array.isArray(story.overlays)?story.overlays:[];if(activeOverlay)activeOverlay.assetId=asset.id;else{const overlay=createOverlayImage(asset,api.uid);story.overlays.push(overlay);d.activeOverlay=overlay.id}}),activeOverlay?'Escolher outra imagem para sobrepor':'Escolher imagem do perfil para sobrepor','overlayPickerOpen');overlayPicker.classList.add('devil-design-overlay-picker');controls.append(overlayPicker);
     controls.append(range('Enquadramento horizontal da foto',0,100,story.photoX??50,value=>mutate(session,'Enquadramento da foto alterado',()=>story.photoX=value)));
     controls.append(range('Enquadramento vertical da foto',0,100,story.photoY??50,value=>mutate(session,'Enquadramento da foto alterado',()=>story.photoY=value)));
     controls.append(range('Zoom da foto',100,250,Math.round((story.photoScale||1)*100),value=>mutate(session,'Zoom da foto alterado',()=>story.photoScale=value/100)));
@@ -500,12 +678,21 @@ export function mountStoriesDesign({api, app, save}) {
   function interpret(session, message) {
     const text=normalize(message), d=session.design;
     if(/o que voce acha|voce acha|sua opiniao|ficou bom|o que achou/.test(text))return {kind:'opinion'};
-    if(/desfaz|volta|restaura/.test(text))return {kind:'undo'};
-    if(/refaz|tenta novamente|monta novamente/.test(text))return {kind:'regenerate'};
+    if(/refaz/.test(text))return {kind:'redo'};
+    if(/desfaz|volta como estava|restaura/.test(text))return {kind:'undo'};
+    if(/tenta novamente|monta novamente/.test(text))return {kind:'regenerate'};
     const n=text.match(/story\s*(\d+)/);const index=n?Number(n[1])-1:d.activeStory;
     if(/estilo\s*(\d+)/.test(text))return {kind:'style',number:Number(text.match(/estilo\s*(\d+)/)[1]),request:message};
     if(/escolhe tudo|pode escolher|pode criar|pode montar|monta|cria os designs|gera o design/.test(text))return {kind:'generate',request:message};
     if(!d.stories.length)return {kind:'preference',request:message};
+    if(/divid|dois blocos|dois bloco|em cima.*embaixo|em cima.*em baixo/.test(text))return {kind:'split',index};
+    if(/fonte|classic|deco|typewriter|maquina de escrever/.test(text)){
+      let preset='classic';if(/fonte do perfil|volta.*fonte original/.test(text))preset='profile';else if(/deco|serif/.test(text))preset='deco';else if(/typewriter|maquina de escrever|datilograf/.test(text))preset='typewriter';else if(/modern|moderna/.test(text))preset='modern';else if(/strong|forte|impact/.test(text))preset='strong';
+      return {kind:'font',preset,global:/todos|todas|sequencia toda|sequencia inteira|global/.test(text),index};
+    }
+    if(/fundinho|faixa|fundo.*texto|fundo.*frase/.test(text))return {kind:'textBackground',mode:/remove|sem fundo|desativ/.test(text)?'none':/solido|opaco/.test(text)?'solid':'translucent',global:/todos|todas|sequencia toda|global/.test(text),index};
+    if(/print|depoimento|sobrepor|imagem extra|adicionar imagem/.test(text))return {kind:'overlay',index};
+    if(/mostra.*foto|miniatura|galeria/.test(text))return {kind:'showPhotos',index};
     if(/foto|fotografia|imagem/.test(text))return {kind:'photo',index,allowGlobal:/todos os stories|a sequencia toda|a sequência toda|em todas as telas|em todos os stories/.test(text),request:message};
     if(/aumenta.*fonte|aumenta.*letra|texto maior/.test(text))return {kind:'patch',index,property:'fontSize',delta:8};
     if(/diminui.*fonte|diminui.*letra|texto menor/.test(text))return {kind:'patch',index,property:'fontSize',delta:-8};
@@ -533,6 +720,12 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
   async function handleMessage(session, message, options={}) {
     const d=session.design, intent=interpret(session,message);if(session.retry?.message===message&&d.completedPatch?.message===message)return d.completedPatch.summary;
     if(intent.kind==='aiPatch')return requestVisualPatch(session,intent.request,intent.index,intent.allowGlobal);
+    if(intent.kind==='redo') {if(restore(session,d.redoStack,d.undoStack))return 'Refiz a última alteração visual.';return 'Ainda não há uma alteração para refazer.';}
+    if(intent.kind==='font'){record(session,'Preset de fonte alterado pela conversa');if(intent.global){d.globalFontPreset=intent.preset;applyStoryFontPreset(d.stories,intent.preset)}else applyStoryFontPreset(d.stories,intent.preset,{storyIndex:intent.index,layerId:d.activeStory===intent.index?d.activeLayer:null});persist(session);renderEditor(session);return intent.global?'Apliquei o preset '+STORY_FONT_PRESETS[intent.preset].label+' em todos os Stories.':'Apliquei o preset '+STORY_FONT_PRESETS[intent.preset].label+' somente ao Story '+(intent.index+1)+'.'}
+    if(intent.kind==='textBackground'){const c=client()?.branding||{},color=c.secondary||c.colors?.secondary||'#241a33';record(session,'Fundo de texto alterado pela conversa');applyTextBackground(d.stories,{mode:intent.mode,color,storyIndex:intent.global?null:intent.index,layerId:intent.global||d.activeStory!==intent.index?null:d.activeLayer});if(intent.mode!=='none'){const targetStories=intent.global?d.stories:[d.stories[intent.index]];for(const part of targetStories)for(const layer of part?.layers||[])if(contrastRatio(color,layer.color)<4.5)layer.color=readableTextColor(color)}persist(session);renderEditor(session);return intent.mode==='none'?'Removi o fundo do texto conforme pediu.':'Apliquei uma faixa '+(intent.mode==='solid'?'sólida':'translúcida')+' com a cor da identidade visual '+(intent.global?'em todos os Stories.':'no Story '+(intent.index+1)+'.')}
+    if(intent.kind==='split'){const story=d.stories[intent.index];if(!story)return 'Não localizei esse Story no design atual.';const layer=story.layers.find(item=>d.activeStory===intent.index&&item.id===d.activeLayer)||story.layers.find(item=>item.id==='text')||story.layers.at(-1),candidate=structuredClone(layer),second=splitTextLayer(candidate,api.uid);if(!second)return 'Esse bloco é curto demais para dividir com segurança. Você pode adicionar outro bloco e escrever o complemento.';record(session,'Texto dividido em blocos pela conversa');layer.text=candidate.text;if(/em cima.*embaixo|em cima.*em baixo/.test(normalize(message))){layer.y=24;second.y=68}story.layers.splice(story.layers.indexOf(layer)+1,0,second);d.activeStory=intent.index;d.activeLayer=second.id;persist(session);renderEditor(session);return 'Dividi o texto em dois blocos independentes no Story '+(intent.index+1)+'. A copy aprovada permanece intacta.'}
+    if(intent.kind==='showPhotos'){d.activeStory=intent.index;session.design.photoPickerOpen=true;persist(session);renderEditor(session);return 'Abri a galeria de miniaturas no painel do editor. Escolha visualmente a foto do perfil para este Story.'}
+    if(intent.kind==='overlay'){d.activeStory=intent.index;session.design.overlayPickerOpen=true;persist(session);renderEditor(session);return 'Selecione “Adicionar imagem” para enviar um print ou escolha uma imagem da galeria para sobrepor neste Story. A imagem fica vinculada somente a esta sessão de design.'}
     if(intent.kind==='opinion'){const match=normalize(message).match(/story\s*(\d+)/),index=match?Number(match[1])-1:d.activeStory,story=d.stories[index];if(!story)return 'Ainda não montei a prévia visual. Quando ela estiver pronta, posso comentar qualquer Story sem alterar nada.';const textLayer=story.layers.find(layer=>layer.id==='text'),photo=photos(session).find(item=>item.id===story.photoAssetId),length=String(textLayer?.text||'').length,reason=d.direction?.designReview||'';return 'No Story '+(index+1)+', '+(photo?'a foto de '+photo.name+' dá contexto visual':'o fundo está limpo')+' e o texto ocupa '+(length>260?'bastante espaço, então vale conferir o respiro':'um volume que tende a ficar confortável de ler')+'. '+(reason?reason+' ':'')+'Não alterei o design. Se quiser, posso aplicar um ajuste específico.';}
     if(intent.kind==='chat') return 'Entendi. O que você quer ajustar no visual? Posso mexer em um Story específico ou na sequência toda, mantendo a copy original guardada.';
     if(intent.kind==='preference'){d.preferences=[d.preferences,message].filter(Boolean).join('\n').slice(0,1200);persist(session);return 'Anotei suas preferências. Quando estiver pronta, escolha um estilo ou me diga “pode montar” para eu criar as peças.';}
@@ -556,13 +749,15 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
     return result;
   }
 
-  async function rasterize(session,story){ensureFrozenCopy(session);if(document.fonts?.ready)await document.fonts.ready;
+  async function rasterize(session,story){
+    ensureFrozenCopy(session);if(document.fonts?.ready)await document.fonts.ready;
     const canvas=document.createElement('canvas');canvas.width=STORY_W;canvas.height=STORY_H;const ctx=canvas.getContext('2d');
     ctx.fillStyle=story.background||'#292724';ctx.fillRect(0,0,STORY_W,STORY_H);
-    const photo=photos(session).find(item=>item.id===story.photoAssetId);
+    const photo=editorAssets(session).find(item=>item.id===story.photoAssetId);
     if(photo){const blob=await api.loadProfileAssetFile(photo),url=URL.createObjectURL(blob),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});const scale=Math.max(STORY_W/image.width,STORY_H/image.height)*(story.photoScale||1),width=image.width*scale,height=image.height*scale;ctx.drawImage(image,(STORY_W-width)*(story.photoX??50)/100,(STORY_H-height)*(story.photoY??50)/100,width,height);}finally{URL.revokeObjectURL(url)}}
     const shade=ctx.createLinearGradient(0,0,0,STORY_H);shade.addColorStop(0,'rgba(0,0,0,'+Math.min(.8,story.overlay||0)+')');shade.addColorStop(1,'rgba(0,0,0,'+Math.min(.86,(story.overlay||0)+.2)+')');ctx.fillStyle=shade;ctx.fillRect(0,0,STORY_W,STORY_H);
-    for(const layer of story.layers){const center=STORY_W*layer.x/100,width=STORY_W*layer.width/100,align=layer.align||'center',requested=client()?.branding?.fontFamily||getComputedStyle(document.body).fontFamily.split(',')[0].replace(/^[\"']|[\"']$/g,'')||'Arial',font=document.fonts&&!document.fonts.check('500 14px "'+requested.replace(/"/g,'')+'"')?'Arial':requested;if(font!==requested)session.design.fontWarning=requested;const words=String(layer.text||'').split(/\s+/),lines=[];ctx.save();ctx.textBaseline='top';let row=[],rowWidth=0;for(const word of words){ctx.font=layer.weight+' '+layer.fontSize+'px "'+font+'"';const mark=(layer.highlights||[]).find(item=>item.text&&word.toLowerCase().includes(item.text.toLowerCase()));if(mark)ctx.font=(mark.weight||700)+' '+layer.fontSize+'px "'+font+'"';const wordWidth=ctx.measureText(word).width+ctx.measureText(' ').width;if(row.length&&rowWidth+wordWidth>width){lines.push(row);row=[];rowWidth=0;}row.push({word,mark,width:wordWidth});rowWidth+=wordWidth;}if(row.length)lines.push(row);let y=STORY_H*layer.y/100;const padding=Number(layer.boxPadding||0)*1.08;if(layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'){ctx.fillStyle=layer.backgroundColor||(layer.backgroundMode==='solid'?'rgba(15,15,15,.92)':'rgba(15,15,15,.58)');ctx.fillRect(center-width/2,y-padding,width,lines.length*layer.fontSize*1.22+2*padding);}for(const line of lines){const total=line.reduce((sum,item)=>sum+item.width,0);let x=align==='left'?center-width/2:align==='right'?center+width/2-total:center-total/2;for(const item of line){const mark=item.mark;ctx.font=(mark?(mark.weight||700):layer.weight)+' '+layer.fontSize+'px "'+font+'"';ctx.fillStyle=mark?.color||layer.color;ctx.fillText(item.word,x,y);x+=item.width;}y+=layer.fontSize*1.22;}ctx.restore();}
+    for(const overlay of story.overlays||[]){const asset=editorAssets(session).find(item=>String(item.id)===String(overlay.assetId));if(!asset)continue;const blob=await api.loadProfileAssetFile(asset),url=URL.createObjectURL(blob),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});const width=STORY_W*Number(overlay.width||34)/100,height=width*image.height/image.width,cx=STORY_W*Number(overlay.x??50)/100,cy=STORY_H*Number(overlay.y??50)/100,radius=Math.min(width,height)*Number(overlay.borderRadius||0)/100;ctx.save();if(overlay.shadow){ctx.shadowColor='rgba(0,0,0,.28)';ctx.shadowBlur=28;ctx.shadowOffsetY=12}ctx.beginPath();ctx.roundRect(cx-width/2,cy-height/2,width,height,radius);ctx.clip();ctx.drawImage(image,cx-width/2,cy-height/2,width,height);ctx.restore();if(Number(overlay.borderWidth||0)>0){ctx.save();ctx.strokeStyle=overlay.borderColor||'#fff';ctx.lineWidth=Number(overlay.borderWidth);ctx.beginPath();ctx.roundRect(cx-width/2,cy-height/2,width,height,radius);ctx.stroke();ctx.restore()}}finally{URL.revokeObjectURL(url)}}
+    for(const layer of story.layers){const center=STORY_W*layer.x/100,width=STORY_W*layer.width/100,align=layer.align||'center',profileFont=client()?.branding?.fontFamily||getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']|["']/g,'')||'Arial',requested=resolveStoryFont(layer.fontPreset,profileFont),font=resolveCanvasStoryFont(layer.fontPreset,profileFont,document.fonts);if(font!==requested)session.design.fontWarning=requested;const words=String(layer.text||'').split(/\s+/),lines=[];ctx.save();ctx.textBaseline='top';let row=[],rowWidth=0;for(const word of words){const mark=(layer.highlights||[]).find(item=>item.text&&word.toLowerCase().includes(item.text.toLowerCase()));ctx.font=canvasFontSpec(layer.weight,layer.fontSize,font);if(mark)ctx.font=canvasFontSpec(mark.weight||700,layer.fontSize,font);const wordWidth=ctx.measureText(word).width+ctx.measureText(' ').width;if(row.length&&rowWidth+wordWidth>width){lines.push(row);row=[];rowWidth=0;}row.push({word,mark,width:wordWidth});rowWidth+=wordWidth;}if(row.length)lines.push(row);let y=STORY_H*layer.y/100;const padding=Number(layer.boxPadding||0)*1.08;if(layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'){ctx.fillStyle=resolveTextBandColor(layer.backgroundColor||'#0f0f0f',layer.backgroundMode);const boxHeight=lines.length*layer.fontSize*1.22+2*padding;ctx.beginPath();ctx.roundRect(center-width/2,y-padding,width,boxHeight,Math.min(18,padding));ctx.fill()}for(const line of lines){const total=line.reduce((sum,item)=>sum+item.width,0);let x=align==='left'?center-width/2:align==='right'?center+width/2-total:center-total/2;for(const item of line){const mark=item.mark;ctx.font=canvasFontSpec(mark?(mark.weight||700):layer.weight,layer.fontSize,font);ctx.fillStyle=mark?.color||layer.color;ctx.fillText(item.word,x,y);x+=item.width;}y+=layer.fontSize*1.22;}ctx.restore();}
     return canvas;
   }
   async function exportOne(session,story){const canvas=await rasterize(session,story);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));download(blob,'story-'+String(story.order).padStart(2,'0')+'.png');}
@@ -584,3 +779,4 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
     analyzeReference
   };
 }
+
