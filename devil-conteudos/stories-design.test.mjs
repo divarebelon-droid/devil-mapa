@@ -28,6 +28,22 @@ test('layout retains all approved stories and rejects photo ids outside the prof
  const result=layoutStories(copy,direction,{},new Set(['own']));assert.equal(result.length,2);assert.equal(result[0].originalText,'A');assert.equal(result[0].photoAssetId,'');assert.equal(result[1].photoAssetId,'own');
 });
 
+test('top-level CTA is placed as its own final Story layer without changing approved copy',()=>{
+ const copy={cta:'Toque no link e preencha seu nome para pedir a consultoria.',stories:[{id:'s1',text:'Abertura',point:'Ponto inicial'},{id:'s2',text:'Fechamento com contexto.\nSe fizer sentido, o link está aqui.',point:'Decisão'}]};
+ const reference={nativeInstagram:true,fontPreset:'classic',backgroundMode:'adaptive'};
+ const result=layoutStories(copy,{layouts:[{},{}]},{text:'#fff',secondary:'#211e1b'},null,reference);
+ const last=result.at(-1),cta=last.layers.find(layer=>layer.id==='cta');
+ assert.ok(cta);assert.equal(cta.text,copy.cta);assert.equal(cta.fontPreset,'classic');assert.equal(cta.backgroundMode,'adaptive');
+ assert.equal(last.layers.find(layer=>layer.id==='text').text,copy.stories.at(-1).text);assert.equal(last.originalText,copy.stories.at(-1).text);assert.equal(copy.stories.at(-1).text,'Fechamento com contexto.\nSe fizer sentido, o link está aqui.');
+ assert.ok(cta.y>last.layers.find(layer=>layer.id==='text').y);assert.equal(result.length,2);
+});
+
+test('CTA already present in the final Story is not duplicated',()=>{
+ const copy={cta:'Toque no link para continuar.',stories:[{id:'s1',text:'Abertura'},{id:'s2',text:'Fechamento. Toque no link para continuar.'}]};
+ const result=layoutStories(copy,{layouts:[{},{}]},{},null,{nativeInstagram:true});
+ assert.equal(result.at(-1).layers.some(layer=>layer.id==='cta'),false);
+});
+
 test('photo ranking keeps the most relevant profile assets and enforces the context limit',()=>{
  const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reunião consultoria':'Foto '+index,photoDescription:index===31?'mesa de reunião e planejamento estratégico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reunião']:[]}));
  const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'Reunião de planejamento'}],'',24);

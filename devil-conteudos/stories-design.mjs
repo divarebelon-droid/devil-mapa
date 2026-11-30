@@ -336,7 +336,8 @@ export function layoutStories(copy, direction, brand, allowedPhotoIds = null, re
   const referenceText = normalize([reference.description, reference.layoutAnalysis?.summary, reference.layoutAnalysis?.hierarchy].filter(Boolean).join(' '));
   const topPointTitle = /titulo.{0,50}(topo|superior|parte superior)|chamada curta na regiao superior/.test(referenceText);
   const whiteMessageBand = /faixa branca|faixa clara|banda branca/.test(referenceText);
-  return (copy?.stories || []).map((source, index) => {
+  const sourceStories = copy?.stories || [];
+  return sourceStories.map((source, index) => {
     const rawLayout = layouts[index] || {};
   const resolvedFontPreset = referenceStyle.fontPreset !== 'profile' ? referenceStyle.fontPreset : 'profile';
     const resolvedBackgroundMode = referenceStyle.backgroundMode || rawLayout.backgroundMode || 'none';
@@ -354,6 +355,34 @@ export function layoutStories(copy, direction, brand, allowedPhotoIds = null, re
       boxPadding: 14
     } : rawLayout;
     const visualHeadline = String(source.headline || (topPointTitle ? source.point : '') || '');
+    const layers = [
+        {...makeLayer('headline', visualHeadline, layout, {x: 50, y: 16, width: 84, fontSize: 66, color: textColor || primary, align: 'center',backgroundMode:'none',boxPadding:0}),fontPreset:resolvedFontPreset},
+        {...makeLayer('text', textOf(source), layout, {x: 50, y: 40, width: 88, fontSize: 54, color: whiteMessageBand ? secondary : textColor, align: 'center',backgroundMode:whiteMessageBand ? 'solid' : resolvedBackgroundMode,backgroundColor:whiteMessageBand ? textColor : (referenceStyle.backgroundMode ? secondary : ''),boxPadding:whiteMessageBand ? 14 : (layout.boxPadding|| (resolvedBackgroundMode==='adaptive'?8:0))}),fontPreset:resolvedFontPreset}
+      ].filter((layer, layerIndex) => layer.text || layerIndex === 1);
+    const cta = index === sourceStories.length - 1 ? String(copy?.cta || '').trim() : '';
+    const bodyText = textOf(source);
+    if (cta && !normalize(bodyText).includes(normalize(cta))) {
+      const bodyLayer = layers.find(layer => layer.id === 'text');
+      const widthPx = STORY_W * Number(bodyLayer?.width || 88) / 100;
+      const fontSize = Number(bodyLayer?.fontSize || 54);
+      const charsPerLine = Math.max(12, Math.floor(widthPx / Math.max(1, fontSize * .54)));
+      const estimatedLines = bodyText.split(/\r?\n/).reduce((total, paragraph) => {
+        const words = paragraph.split(/\s+/).filter(Boolean);
+        let lineLength = 0, lines = words.length ? 1 : 1;
+        for (const word of words) {
+          if (lineLength && lineLength + 1 + word.length > charsPerLine) { lines++; lineLength = word.length; }
+          else lineLength += (lineLength ? 1 : 0) + word.length;
+        }
+        return total + lines;
+      }, 0);
+      const bodyBottom = Number(bodyLayer?.y || 40) + estimatedLines * fontSize * resolveStoryLineHeight(bodyLayer || {}) / STORY_H * 100;
+      const ctaY = clamp(Math.max(Number(layout.ctaY) || 0, bodyBottom + 3), 58, 88, 68);
+      const ctaLayout = {...layout, ctaY, ctaSize: Number(layout.ctaSize) || 7};
+      const ctaLayer = makeLayer('cta', cta, ctaLayout, {x: 50, y: ctaY, width: 84, fontSize: 42, color: textColor || primary, align: 'center', backgroundMode: resolvedBackgroundMode, backgroundColor: referenceStyle.backgroundMode ? secondary : '', boxPadding: resolvedBackgroundMode === 'adaptive' ? 8 : 0});
+      ctaLayer.fontPreset = resolvedFontPreset;
+      ctaLayer.weight = 700;
+      layers.push(ctaLayer);
+    }
     return {
       id: String(source.id || 'story-' + (index + 1)),
       order: index + 1,
@@ -370,10 +399,7 @@ export function layoutStories(copy, direction, brand, allowedPhotoIds = null, re
       photoY: 50,
       overlay: 0.32,
       overlays: [],
-      layers: [
-        {...makeLayer('headline', visualHeadline, layout, {x: 50, y: 16, width: 84, fontSize: 66, color: textColor || primary, align: 'center',backgroundMode:'none',boxPadding:0}),fontPreset:resolvedFontPreset},
-        {...makeLayer('text', textOf(source), layout, {x: 50, y: 40, width: 88, fontSize: 54, color: whiteMessageBand ? secondary : textColor, align: 'center',backgroundMode:whiteMessageBand ? 'solid' : resolvedBackgroundMode,backgroundColor:whiteMessageBand ? textColor : (referenceStyle.backgroundMode ? secondary : ''),boxPadding:whiteMessageBand ? 14 : (layout.boxPadding|| (resolvedBackgroundMode==='adaptive'?8:0))}),fontPreset:resolvedFontPreset}
-      ].filter((layer, layerIndex) => layer.text || layerIndex === 1),
+      layers,
       format: '1080x1920'
     };
   });
