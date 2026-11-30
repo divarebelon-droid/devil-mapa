@@ -37,6 +37,8 @@
 .devil-design-photo-thumb{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:5px;background:#dedbd5;}
 .devil-design-photo-name,.devil-design-photo-option small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px;font-size:11px;}
 .devil-design-layer[data-bg="solid"]{background:rgba(15,15,15,.92);padding:var(--layer-padding,0);border-radius:8px}.devil-design-layer[data-bg="translucent"]{background:rgba(15,15,15,.58);padding:var(--layer-padding,0);border-radius:8px}
+.devil-design-layer[data-bg="adaptive"]{background:transparent;padding:0;}
+.devil-design-text-run{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone;}
 .devil-design-layer.is-selected{border-color:rgba(190,165,115,.8);}
 .devil-design-safe-note{position:absolute;left:8%;right:8%;bottom:7%;min-height:8%;display:grid;place-items:center;border:1px dashed rgba(255,255,255,.55);border-radius:10px;color:rgba(255,255,255,.82);font-size:clamp(9px,2.3vw,14px);text-align:center;padding:8px;background:rgba(0,0,0,.12);}
 .devil-design-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;}

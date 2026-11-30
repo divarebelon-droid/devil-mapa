@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
@@ -21,8 +21,8 @@ test('layout retains all approved stories and rejects photo ids outside the prof
 });
 
 test('photo ranking keeps the most relevant profile assets and enforces the context limit',()=>{
- const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reuniÃ£o consultoria':'Foto '+index,photoDescription:index===31?'mesa de reuniÃ£o e planejamento estratÃ©gico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reuniÃ£o']:[]}));
- const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'ReuniÃ£o de planejamento'}],'',24);
+ const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reunião consultoria':'Foto '+index,photoDescription:index===31?'mesa de reunião e planejamento estratégico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reunião']:[]}));
+ const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'Reunião de planejamento'}],'',24);
  assert.equal(ranked.length,24);assert.equal(ranked[0].id,'photo-31');
 });
 
@@ -34,7 +34,7 @@ test('visual layer metadata carries reference background mode without changing c
 
 test('reference-aware layout uses sequence point and white band without changing approved copy',()=>{
  const copy={stories:[{id:'s1',headline:'',point:'Ponto de Partida',text:'Copy aprovada'}]};
- const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'TÃ­tulo centralizado na parte superior. A frase fica em uma faixa branca.');
+ const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'Título centralizado na parte superior. A frase fica em uma faixa branca.');
  assert.equal(result[0].layers[0].text,'Ponto de Partida');
  assert.equal(result[0].layers[0].y,16);
  assert.equal(result[0].layers[1].backgroundMode,'solid');
@@ -76,6 +76,35 @@ test('font presets preserve the profile default and can target all stories or on
  assert.equal(applyStoryFontPreset(stories,'deco',{storyIndex:1}),1);assert.equal(stories[0].layers[0].fontPreset,'classic');assert.equal(stories[1].layers[0].fontPreset,'deco');
 });
 
+test('Instagram style reference selects native preset unless the person explicitly asks for profile font',()=>{
+ const native=resolveReferenceStoryStyle({reference:{nativeInstagram:true,name:'Story referência'}});
+ assert.equal(native.source,'instagram-native-reference');assert.equal(native.fontPreset,'classic');assert.equal(native.backgroundMode,'adaptive');
+ assert.equal(resolveReferenceStoryStyle({reference:{description:'Story Instagram com letra geométrica Deco'}}).fontPreset,'deco');
+ assert.deepEqual(resolveReferenceStoryStyle({reference:{nativeInstagram:true},userPreference:'Quero usar minha fonte da identidade visual'}),{fontPreset:'profile',backgroundMode:null,source:'explicit-user-preference'});
+ assert.equal(resolveReferenceStoryStyle({reference:{nativeInstagram:true},userPreference:'Quero fonte Deco'}).fontPreset,'deco');
+ const explicitLayout=layoutStories({stories:[{text:'Texto aprovado'}]},{},{},null,{userPreference:'Quero fonte Deco'});
+ assert.equal(explicitLayout[0].layers.find(layer=>layer.id==='text').fontPreset,'deco');
+});
+
+test('narrative continuation moves into the final visual Story without mutating approved copy or moving a question',()=>{
+ const approved={stories:[{id:'s1',text:'Texto aprovado'}],closingLine:'A conversa continua a partir daqui.'};
+ const normalized=normalizeStoryNarrativeCopy(approved);
+ assert.equal(normalized.stories[0].text,'Texto aprovado\nA conversa continua a partir daqui.');assert.equal(approved.stories[0].text,'Texto aprovado');assert.equal(approved.closingLine,'A conversa continua a partir daqui.');
+ const conversational=normalizeStoryNarrativeCopy({...approved,closingLine:'O que você acha?'});assert.equal(conversational.closingLine,'O que você acha?');assert.equal(conversational.stories[0].text,'Texto aprovado');
+});
+
+test('Deco and Classic use distinct typography metrics and line wrapping respects the Story width',()=>{
+ assert.equal(resolveStoryWeight({fontPreset:'deco',weight:500}),400);assert.equal(resolveStoryWeight({fontPreset:'classic',weight:400}),700);assert.notEqual(resolveStoryLineHeight({fontPreset:'deco'}),resolveStoryLineHeight({fontPreset:'classic'}));
+ const ctx={font:'',measureText(value){return{width:String(value).length*10}}};const lines=measureStoryTextLines(ctx,{text:'uma frase visual para leitura',fontSize:20,fontPreset:'classic'},'Arial',85);
+ assert.ok(lines.length>1);assert.ok(lines.every(line=>line.reduce((sum,word)=>sum+word.gap+word.textWidth,0)<=85));
+});
+
+test('adaptive text background applies globally or to a single Story without touching approved copy',()=>{
+ const stories=[{layers:[{id:'a',text:'Texto 1',backgroundMode:'none'}]},{layers:[{id:'b',text:'Texto 2',backgroundMode:'none'}]}];
+ assert.equal(applyTextBackground(stories,{mode:'adaptive',color:'#222222'}),2);assert.ok(stories.every(story=>story.layers[0].backgroundMode==='adaptive'));
+ assert.equal(applyTextBackground(stories,{mode:'none',storyIndex:1,layerId:'b'}),1);assert.equal(stories[0].layers[0].backgroundMode,'adaptive');assert.equal(stories[1].layers[0].backgroundMode,'none');
+});
+
 test('canvas font shorthand preserves multiword family names and fallback lists',()=>{
  assert.equal(canvasFontSpec(700,48,'Arial Black, Impact, sans-serif'),'700 48px "Arial Black", Impact, sans-serif');
  assert.equal(canvasFontSpec(500,14,'Georgia'),'500 14px Georgia');
@@ -95,7 +124,7 @@ test('text bands validate palette color and support translucent, solid and none 
 });
 
 test('splitting a visual text layer creates an independent second block without touching frozen copy',()=>{
- const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusÃ£o.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
+ const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusão.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
  const second=splitTextLayer(layer,()=> 'text-two');assert.ok(second);assert.equal(second.id,'text-two');assert.equal(layer.text+' '+second.text,original);assert.notEqual(second,layer);assert.equal(second.x,50);assert.ok(second.y>layer.y);
 });
 
