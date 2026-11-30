@@ -63,7 +63,7 @@ export function normalizeStoryNarrativeCopy(copy) {
 }
 
 export function measureStoryTextLines(ctx, layer, fontFamily, maxWidth) {
-  const paragraphs=repairLegacyEncodingForDisplay(layer?.text||'').split(/\r?\n/),lines=[],size=Number(layer?.fontSize)||48,spacing=resolveStoryLetterSpacing(layer)*size,marks=(layer?.highlights||[]).map(mark=>({...mark,text:repairLegacyEncodingForDisplay(mark.text)}));
+  const paragraphs=repairLegacyEncodingForDisplay(layer?.text||'').split(/\r?\n/),lines=[],size=Number(layer?.fontSize)||48,nativeLetterSpacing='letterSpacing'in ctx&&ctx.letterSpacing!=='normal'&&ctx.letterSpacing!=='',spacing=nativeLetterSpacing?0:resolveStoryLetterSpacing(layer)*size,marks=(layer?.highlights||[]).map(mark=>({...mark,text:repairLegacyEncodingForDisplay(mark.text)}));
   for(const paragraph of paragraphs){const words=paragraph.split(/\s+/).filter(Boolean);if(!words.length){lines.push([]);continue;}let row=[],width=0;for(const word of words){const mark=marks.find(item=>item.text&&word.toLowerCase().includes(String(item.text).toLowerCase()));ctx.font=canvasFontSpec(mark?(mark.weight||700):resolveStoryWeight(layer),size,fontFamily);const textWidth=ctx.measureText(word).width+Math.max(0,word.length-1)*spacing;let gap=row.length?ctx.measureText(' ').width+spacing:0;if(row.length&&width+gap+textWidth>maxWidth){lines.push(row);row=[];width=0;gap=0;}row.push({word,mark,textWidth,gap});width+=gap+textWidth;}lines.push(row);}
   return lines;
 }
@@ -897,13 +897,13 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
       const center=STORY_W*layer.x/100,width=STORY_W*layer.width/100,align=layer.align||'center';
       const profileFont=client()?.branding?.fontFamily||getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g,'')||'Arial';
       const requested=resolveStoryFont(layer.fontPreset,profileFont),font=resolveCanvasStoryFont(layer.fontPreset,profileFont,document.fonts);if(font!==requested)session.design.fontWarning=requested;
-      const lines=measureStoryTextLines(ctx,layer,font,width),lineHeight=layer.fontSize*resolveStoryLineHeight(layer),padding=Number(layer.boxPadding||8)*1.08;
       ctx.save();ctx.textBaseline='top';ctx.letterSpacing=(resolveStoryLetterSpacing(layer)*layer.fontSize)+'px';
+      const lines=measureStoryTextLines(ctx,layer,font,width),lineHeight=layer.fontSize*resolveStoryLineHeight(layer),padding=Number(layer.boxPadding||8)*1.08;
       if(layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'){const height=lines.length*lineHeight+2*padding;ctx.fillStyle=resolveTextBandColor(layer.backgroundColor||'#0f0f0f',layer.backgroundMode);ctx.beginPath();ctx.roundRect(center-width/2,STORY_H*layer.y/100-padding,width,height,Math.min(18,padding));ctx.fill();}
       let y=STORY_H*layer.y/100;
       for(const line of lines){const lineWidth=line.reduce((sum,item)=>sum+item.gap+item.textWidth,0),visibleWidth=Math.max(0,lineWidth-(line.at(-1)?.gap||0));let x=align==='left'?center-width/2:align==='right'?center+width/2-visibleWidth:center-visibleWidth/2;
         if(layer.backgroundMode==='adaptive'&&visibleWidth){ctx.fillStyle=resolveTextBandColor(layer.backgroundColor||'#241a33','solid');const inset=padding||layer.fontSize*.14;ctx.beginPath();ctx.roundRect(x-inset,y-inset,visibleWidth+2*inset,lineHeight+2*inset,Math.min(layer.fontSize*.36,inset+4));ctx.fill();}
-        for(const item of line){ctx.font=canvasFontSpec(item.mark?(item.mark.weight||700):resolveStoryWeight(layer),layer.fontSize,font);ctx.fillStyle=item.mark?.color||layer.color;ctx.fillText(item.word,x,y);x+=item.textWidth+item.gap;}y+=lineHeight;
+        const runs=[];for(const item of line){const weight=item.mark?(item.mark.weight||700):resolveStoryWeight(layer),color=item.mark?.color||layer.color,last=runs.at(-1);if(last&&last.weight===weight&&last.color===color)last.words.push(item.word);else runs.push({weight,color,words:[item.word]});}for(let runIndex=0;runIndex<runs.length;runIndex++){const run=runs[runIndex],text=run.words.join(' ');ctx.font=canvasFontSpec(run.weight,layer.fontSize,font);if(runIndex)x+=ctx.measureText(' ').width;ctx.fillStyle=run.color;ctx.fillText(text,x,y);x+=ctx.measureText(text).width;}y+=lineHeight;
       }ctx.restore();
     }
     return canvas;
