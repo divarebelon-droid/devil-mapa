@@ -37,8 +37,45 @@
 .devil-design-photo-thumb{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:5px;background:#dedbd5;}
 .devil-design-photo-name,.devil-design-photo-option small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px;font-size:11px;}
 .devil-design-layer[data-bg="solid"]{background:rgba(15,15,15,.92);padding:var(--layer-padding,0);border-radius:8px}.devil-design-layer[data-bg="translucent"]{background:rgba(15,15,15,.58);padding:var(--layer-padding,0);border-radius:8px}
+.devil-design-layer[data-bg="adaptive"]{background:transparent;padding:0;}
+.devil-design-text-run{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone;}
 .devil-design-layer.is-selected{border-color:rgba(190,165,115,.8);}
 .devil-design-safe-note{position:absolute;left:8%;right:8%;bottom:7%;min-height:8%;display:grid;place-items:center;border:1px dashed rgba(255,255,255,.55);border-radius:10px;color:rgba(255,255,255,.82);font-size:clamp(9px,2.3vw,14px);text-align:center;padding:8px;background:rgba(0,0,0,.12);}
+.devil-design-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.devil-design-field{display:grid;gap:5px;min-width:0;font-size:12px;color:var(--muted,#716d66);}
+.devil-design-field:first-child{grid-column:1/-1;}
+.devil-design-field input:not([type=range]):not([type=color]),.devil-design-field textarea,.devil-design-field select{box-sizing:border-box;width:100%;min-height:38px;padding:8px;border:1px solid var(--line,#dedbd5);border-radius:8px;background:var(--surface,#fff);color:inherit;font:inherit;}
+.devil-design-field textarea{min-height:100px;resize:vertical;}
+.devil-design-field input[type=color]{width:100%;height:38px;border:1px solid var(--line,#dedbd5);border-radius:8px;background:var(--surface,#fff);}
+.devil-design-field input[type=range]{width:100%;accent-color:var(--accent,#b49c70);}
+.devil-design-single{grid-column:1/-1;}
+.devil-design-interaction-note{margin-top:14px;padding:12px;border-left:3px solid var(--accent,#b49c70);border-radius:8px;background:var(--surface,#fff);}
+.devil-design-interaction-note p{white-space:pre-wrap;line-height:1.5;}
+.devil-design-interaction-note small{color:var(--muted,#716d66);}
+.devil-design-status{min-height:1.3em;margin:8px 0 0;color:var(--muted,#716d66);}
+.devil-design-highlight{border-radius:.14em;background:rgba(181,155,106,.16);}
+.devil-design-progress{padding:22px 10px;text-align:center;line-height:1.55;}
+.stories-message-attachment{margin:10px 0 0;max-width:220px;padding:6px;border-radius:10px;background:var(--surface-soft,rgba(120,110,95,.07));}
+.stories-message-attachment img{display:block;width:100%;max-height:220px;object-fit:cover;border-radius:7px;}
+.stories-message-attachment figcaption{padding:4px 3px 1px;font-size:12px;overflow-wrap:anywhere;}
+@media(max-width:760px){
+  .stories-chat-log:has(.stories-design-brief,.devil-design-editor){grid-template-columns:minmax(0,1fr);}
+  .stories-chat-message:has(.stories-design-brief,.devil-design-editor){width:100%;max-width:100%;min-width:0;}
+  .stories-design-brief,.devil-design-editor{width:100%;max-width:100%;min-width:0;}
+  .devil-design-editor{padding:10px;}
+  .devil-design-workspace{grid-template-columns:minmax(0,1fr);}
+  .devil-design-stage{width:min(100%,330px);}
+  .devil-design-controls{grid-template-columns:1fr 1fr;}
+  .devil-design-layer-actions,.devil-design-global-controls,.devil-design-overlay-actions{gap:6px;padding:7px;}
+  .devil-design-layer-actions select,.devil-design-global-controls select,.devil-design-overlay-actions select{flex:1 1 140px;}
+  .devil-design-photo-grid{grid-template-columns:repeat(3,minmax(0,1fr));max-height:240px;}
+  .devil-design-toolbar{gap:6px;}
+  .devil-design-toolbar strong{flex-basis:100%;}
+  .devil-design-gallery-track{grid-template-columns:repeat(3,minmax(0,1fr));max-height:280px;}
+  .devil-design-style-thumb{height:112px;}
+}
+
+:10px;color:rgba(255,255,255,.82);font-size:clamp(9px,2.3vw,14px);text-align:center;padding:8px;background:rgba(0,0,0,.12);}
 .devil-design-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .devil-design-field{display:grid;gap:5px;min-width:0;font-size:12px;color:var(--muted,#716d66);}
 .devil-design-field:first-child{grid-column:1/-1;}

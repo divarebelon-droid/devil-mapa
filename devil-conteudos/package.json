@@ -1,0 +1,1 @@
+﻿{"type":"module","scripts":{"test:stories-design":"node --test stories-design.test.mjs","check:encoding":"node encoding-check.mjs"}}
