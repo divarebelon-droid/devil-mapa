@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
+import {findEncodingProblems} from './encoding-check.mjs';
+
+test('encoding audit catches mojibake and question-mark replacement inside Portuguese words',()=>{
+ assert.ok(findEncodingProblems('Anexar ?udio.','enhance.js').length);
+ assert.ok(findEncodingProblems('Concluir grava??o.','enhance.js').length);
+ assert.deepEqual(findEncodingProblems('Anexar áudio e concluir gravação.','enhance.js'),[]);
+});
 
 test('snapshot design preserves copy and session identity',()=>{
  const copy={sequenceId:'SEQ_X',stories:[{id:'s1',text:'Copy aprovada',point:'Ponto real'}]};
@@ -121,6 +128,8 @@ test('Deco and Classic use distinct typography metrics and line wrapping respect
  assert.equal(resolveStoryWeight({fontPreset:'deco',weight:500}),400);assert.equal(resolveStoryWeight({fontPreset:'classic',weight:400}),700);assert.notEqual(resolveStoryLineHeight({fontPreset:'deco'}),resolveStoryLineHeight({fontPreset:'classic'}));
  const ctx={font:'',measureText(value){return{width:String(value).length*10}}};const lines=measureStoryTextLines(ctx,{text:'uma frase visual para leitura',fontSize:20,fontPreset:'classic'},'Arial',85);
  assert.ok(lines.length>1);assert.ok(lines.every(line=>line.reduce((sum,word)=>sum+word.gap+word.textWidth,0)<=85));
+ const native={font:'',letterSpacing:'-2px',measureText(value){const text=String(value);return{width:text.length*10+Math.max(0,text.length-1)*-2}}};const measured=measureStoryTextLines(native,{text:'uma frase',fontSize:20,fontPreset:'deco'},'Manrope',200);
+ assert.equal(measured[0][0].textWidth,26);assert.equal(measured[0][1].gap,10);
 });
 
 test('adaptive text background applies globally or to a single Story without touching approved copy',()=>{
