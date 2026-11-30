@@ -42,6 +42,21 @@ export function readableTextColor(background) {
   return luminance>.42?'#1d1b18':'#ffffff';
 }
 
+export function suggestTextLayerY(layers) {
+  const anchors = (layers || []).map(layer => Number(layer?.y)).filter(value => Number.isFinite(value) && value >= 12 && value <= 88);
+  const points = [12, ...anchors.sort((a, b) => a - b), 88];
+  let largestGap = -1;
+  let position = 50;
+  for (let index = 0; index < points.length - 1; index++) {
+    const gap = points[index + 1] - points[index];
+    if (gap > largestGap) {
+      largestGap = gap;
+      position = (points[index] + points[index + 1]) / 2;
+    }
+  }
+  return Math.round(position);
+}
+
 function contrastRatio(first, second) {
   const luminance=color=>{const match=String(color||'').match(/^#([0-9a-f]{6})$/i);if(!match)return 0;const channels=[0,2,4].map(index=>parseInt(match[1].slice(index,index+2),16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]};
   const values=[luminance(first),luminance(second)];return (Math.max(...values)+.05)/(Math.min(...values)+.05);
@@ -562,7 +577,7 @@ export function mountStoriesDesign({api, app, save}) {
     const layerActions=document.createElement('div');layerActions.className='devil-design-layer-actions';
     const layerSelect=document.createElement('select');layerSelect.setAttribute('aria-label','Bloco de texto selecionado');story.layers.forEach((layer,index)=>layerSelect.add(new Option(`Bloco ${index+1} Â· ${String(layer.text||'').slice(0,28)}`,layer.id)));layerSelect.value=active.id;layerSelect.onchange=()=>{d.activeLayer=layerSelect.value;renderEditor(session)};
     const layerButton=(label,action,disabled=false)=>{const button=document.createElement('button');button.type='button';button.className='button tiny';button.textContent=label;button.disabled=disabled;button.onclick=action;return button};
-    layerActions.append(layerSelect,layerButton('Adicionar bloco',()=>mutate(session,'Bloco de texto adicionado',()=>{const layer=makeTextLayer('Novo texto',api.uid(),client()?.branding,78);story.layers.push(layer);d.activeLayer=layer.id})),layerButton('Duplicar bloco',()=>mutate(session,'Bloco de texto duplicado',()=>{const next=structuredClone(active);next.id=api.uid();next.y=Math.min(88,Number(active.y)+12);story.layers.push(next);d.activeLayer=next.id})),layerButton('Dividir texto',()=>{const candidate=structuredClone(active),second=splitTextLayer(candidate,api.uid);if(!second){showStatus(card,'Esse texto Ã© curto demais para dividir automaticamente. Adicione um bloco para escrever o complemento.');return}mutate(session,'Texto dividido em blocos',()=>{active.text=candidate.text;const index=story.layers.indexOf(active);story.layers.splice(index+1,0,second);d.activeLayer=second.id})},String(active.text||'').trim().length<12),layerButton('Remover bloco',()=>mutate(session,'Bloco de texto removido',()=>{if(story.layers.length>1){story.layers=story.layers.filter(layer=>layer.id!==active.id);d.activeLayer=story.layers.at(-1).id}}),story.layers.length<2));controls.append(layerActions);
+    layerActions.append(layerSelect,layerButton('Adicionar bloco',()=>mutate(session,'Bloco de texto adicionado',()=>{const layer=makeTextLayer('Novo texto',api.uid(),client()?.branding,suggestTextLayerY(story.layers));story.layers.push(layer);d.activeLayer=layer.id})),layerButton('Duplicar bloco',()=>mutate(session,'Bloco de texto duplicado',()=>{const next=structuredClone(active);next.id=api.uid();next.y=Math.min(88,Number(active.y)+12);story.layers.push(next);d.activeLayer=next.id})),layerButton('Dividir texto',()=>{const candidate=structuredClone(active),second=splitTextLayer(candidate,api.uid);if(!second){showStatus(card,'Esse texto Ã© curto demais para dividir automaticamente. Adicione um bloco para escrever o complemento.');return}mutate(session,'Texto dividido em blocos',()=>{active.text=candidate.text;const index=story.layers.indexOf(active);story.layers.splice(index+1,0,second);d.activeLayer=second.id})},String(active.text||'').trim().length<12),layerButton('Remover bloco',()=>mutate(session,'Bloco de texto removido',()=>{if(story.layers.length>1){story.layers=story.layers.filter(layer=>layer.id!==active.id);d.activeLayer=story.layers.at(-1).id}}),story.layers.length<2));controls.append(layerActions);
     const globalControls=document.createElement('div');globalControls.className='devil-design-global-controls';
     const globalFont=document.createElement('select');globalFont.setAttribute('aria-label','Fonte para todos os Stories');for(const [key,value] of Object.entries(STORY_FONT_PRESETS))globalFont.add(new Option(value.label,key));globalFont.value=d.globalFontPreset||'profile';
     const applyFont=layerButton('Aplicar a todos',()=>mutate(session,'Fonte aplicada a todos os Stories',()=>{d.globalFontPreset=globalFont.value;applyStoryFontPreset(d.stories,globalFont.value)}));
