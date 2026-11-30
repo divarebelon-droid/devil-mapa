@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,createOverlayImage} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
 
 test('snapshot design preserves copy and session identity',()=>{
@@ -69,6 +69,42 @@ test('design retry reuses its generation id while an explicit regeneration gets 
  assert.equal(design.generationPending,true);
 });
 
+test('font presets preserve the profile default and can target all stories or one story',()=>{
+ const stories=[{layers:[{id:'headline',fontPreset:'profile'},{id:'text',fontPreset:'profile'}]},{layers:[{id:'text',fontPreset:'profile'}]}];
+ assert.equal(resolveStoryFont('profile','Brand Sans'),'Brand Sans');assert.equal(resolveStoryFont('classic','Brand Sans'),STORY_FONT_PRESETS.classic.family);
+ assert.equal(applyStoryFontPreset(stories,'classic'),3);assert.ok(stories.every(story=>story.layers.every(layer=>layer.fontPreset==='classic')));
+ assert.equal(applyStoryFontPreset(stories,'deco',{storyIndex:1}),1);assert.equal(stories[0].layers[0].fontPreset,'classic');assert.equal(stories[1].layers[0].fontPreset,'deco');
+});
+
+test('canvas font shorthand preserves multiword family names and fallback lists',()=>{
+ assert.equal(canvasFontSpec(700,48,'Arial Black, Impact, sans-serif'),'700 48px "Arial Black", Impact, sans-serif');
+ assert.equal(canvasFontSpec(500,14,'Georgia'),'500 14px Georgia');
+});
+
+test('text background selects a readable text color for light and dark fills',()=>{
+ assert.equal(readableTextColor('#ffffff'),'#1d1b18');
+ assert.equal(readableTextColor('#241a33'),'#ffffff');
+});
+
+test('text bands validate palette color and support translucent, solid and none modes',()=>{
+ const stories=[{layers:[{id:'text',text:'A',backgroundMode:'none'}]},{layers:[{id:'text',text:'B',backgroundMode:'none'}]}];
+ assert.equal(applyTextBackground(stories,{mode:'translucent',color:'#241a33',storyIndex:1,layerId:'text'}),1);
+ assert.equal(stories[0].layers[0].backgroundMode,'none');assert.equal(stories[1].layers[0].backgroundMode,'translucent');
+ assert.equal(resolveTextBandColor('#241a33','translucent'),'rgba(36,26,51,.76)');assert.equal(resolveTextBandColor('#ffffff','solid'),'rgb(255,255,255)');
+ assert.equal(applyTextBackground(stories,{mode:'solid',color:'red'}),0);assert.equal(applyTextBackground(stories,{mode:'none'}),2);
+});
+
+test('splitting a visual text layer creates an independent second block without touching frozen copy',()=>{
+ const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusão.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
+ const second=splitTextLayer(layer,()=> 'text-two');assert.ok(second);assert.equal(second.id,'text-two');assert.equal(layer.text+' '+second.text,original);assert.notEqual(second,layer);assert.equal(second.x,50);assert.ok(second.y>layer.y);
+});
+
+test('overlay image metadata is isolated and has editable position and size defaults',()=>{
+ const overlay=createOverlayImage({id:'profile-photo-1',name:'Depoimento.png'},()=> 'overlay-1');
+ assert.deepEqual(overlay,{id:'overlay-1',assetId:'profile-photo-1',name:'Depoimento.png',x:50,y:50,width:34,borderRadius:3,borderColor:'#ffffff',borderWidth:0,shadow:true});
+ assert.equal(createOverlayImage({name:'sem id'}),null);
+});
+
 test('interrupted Stories request recovers as same-session retry without replaying message',()=>{const session={id:'session-1',awaitingRevision:true,pendingMessage:'montar',retry:{phase:'design',message:'montar',running:false}};assert.equal(recoverOrphanedStoriesRequest(session),true);assert.equal(session.awaitingRevision,false);assert.equal(session.pendingMessage,'');assert.equal(session.retry.status,'failed');assert.equal(session.retry.message,'montar');assert.equal(session.id,'session-1');assert.equal(recoverOrphanedStoriesRequest(session),false);const running={awaitingRevision:true,retry:{message:'montar',running:true}};assert.equal(recoverOrphanedStoriesRequest(running),false);assert.equal(running.awaitingRevision,true);const inFlight={awaitingRevision:true,retry:{message:'montar',status:'running',running:false}};assert.equal(recoverOrphanedStoriesRequest(inFlight),false);assert.equal(inFlight.awaitingRevision,true);const interruptedDesign={id:'same-session',awaitingRevision:false,pendingMessage:'montar',retry:{phase:'design',message:'montar',status:'failed',running:false},design:{status:'generating',generationId:'same-generation',generationPending:true}};assert.equal(recoverOrphanedStoriesRequest(interruptedDesign),true);assert.equal(interruptedDesign.design.status,'error');assert.equal(interruptedDesign.design.generationId,'same-generation');assert.equal(interruptedDesign.design.generationPending,false)});
 
 test('hides a stale retry when its accepted user message already has a Devil response',()=>{
@@ -81,4 +117,5 @@ test('hides a stale retry when its accepted user message already has a Devil res
  assert.equal(shouldRenderStoriesRetry(pending,true),false);
  assert.equal(clearAnsweredStoriesRetry(pending),false);
 });
+
 
