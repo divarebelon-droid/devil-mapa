@@ -42,6 +42,45 @@ export function readableTextColor(background) {
   return luminance>.42?'#1d1b18':'#ffffff';
 }
 
+function estimateSplitLayerHeight(layer) {
+  const fontSize=Math.max(12,Number(layer?.fontSize)||48);
+  const text=String(layer?.text||'').trim();
+  const width=Math.max(20,Math.min(96,Number(layer?.width)||84))*10.8;
+  const lineWidth=Math.max(120,width);
+  const words=text.split(/\s+/).filter(Boolean);
+  let lines=1,current=0;
+  for(const word of words){const wordWidth=(word.length+1)*fontSize*.52;if(current&&current+wordWidth>lineWidth){lines++;current=wordWidth}else current+=wordWidth}
+  const padding=layer?.backgroundMode&&layer.backgroundMode!=='none'?Number(layer.boxPadding||12)*2.16:0;
+  return Math.min(42,lines*fontSize*1.22/19.2+padding/19.2+1.5);
+}
+
+export function positionSplitTextLayers(layers, first, second) {
+  if(!first||!second)return null;
+  const siblings=(layers||[]).filter(layer=>layer?.id!==first.id);
+  const firstHeight=estimateSplitLayerHeight(first),secondHeight=estimateSplitLayerHeight(second);
+  const originalY=Math.max(12,Math.min(88,Number(first.y)||50));
+  const gap=2;
+  let best=null;
+  for(let firstY=12;firstY<=88-firstHeight-secondHeight-gap;firstY+=1){
+    const secondStart=firstY+firstHeight+gap;
+    for(let secondY=Math.ceil(secondStart);secondY<=96-secondHeight;secondY+=1){
+      let overlap=0;
+      for(const sibling of siblings){
+        const y=Number(sibling?.y);if(!Number.isFinite(y))continue;
+        const end=y+estimateSplitLayerHeight(sibling);
+        overlap+=Math.max(0,Math.min(firstY+firstHeight,end)-Math.max(firstY,y));
+        overlap+=Math.max(0,Math.min(secondY+secondHeight,end)-Math.max(secondY,y));
+      }
+      const movement=Math.abs(firstY-originalY)+Math.abs(secondY-Math.min(88,originalY+14));
+      const score=overlap*1000+movement+Math.abs((firstY+secondY)/2-62)*.015;
+      if(!best||score<best.score)best={firstY,secondY,score};
+    }
+  }
+  if(!best)return null;
+  first.y=best.firstY;second.y=best.secondY;
+  return {firstY:best.firstY,secondY:best.secondY};
+}
+
 export function suggestTextLayerY(layers) {
   const anchors = (layers || []).map(layer => Number(layer?.y)).filter(value => Number.isFinite(value) && value >= 12 && value <= 88);
   const points = [12, ...anchors.sort((a, b) => a - b), 88];
@@ -577,7 +616,7 @@ export function mountStoriesDesign({api, app, save}) {
     const layerActions=document.createElement('div');layerActions.className='devil-design-layer-actions';
     const layerSelect=document.createElement('select');layerSelect.setAttribute('aria-label','Bloco de texto selecionado');story.layers.forEach((layer,index)=>layerSelect.add(new Option(`Bloco ${index+1} Â· ${String(layer.text||'').slice(0,28)}`,layer.id)));layerSelect.value=active.id;layerSelect.onchange=()=>{d.activeLayer=layerSelect.value;renderEditor(session)};
     const layerButton=(label,action,disabled=false)=>{const button=document.createElement('button');button.type='button';button.className='button tiny';button.textContent=label;button.disabled=disabled;button.onclick=action;return button};
-    layerActions.append(layerSelect,layerButton('Adicionar bloco',()=>mutate(session,'Bloco de texto adicionado',()=>{const layer=makeTextLayer('Novo texto',api.uid(),client()?.branding,suggestTextLayerY(story.layers));story.layers.push(layer);d.activeLayer=layer.id})),layerButton('Duplicar bloco',()=>mutate(session,'Bloco de texto duplicado',()=>{const next=structuredClone(active);next.id=api.uid();next.y=Math.min(88,Number(active.y)+12);story.layers.push(next);d.activeLayer=next.id})),layerButton('Dividir texto',()=>{const candidate=structuredClone(active),second=splitTextLayer(candidate,api.uid);if(!second){showStatus(card,'Esse texto é curto demais para dividir automaticamente. Adicione um bloco para escrever o complemento.');return}const secondY=suggestTextLayerY(story.layers.filter(item=>item.id!==active.id));mutate(session,'Texto dividido em blocos',()=>{active.text=candidate.text;second.y=secondY;const index=story.layers.indexOf(active);story.layers.splice(index+1,0,second);d.activeLayer=second.id})},String(active.text||'').trim().length<12),layerButton('Remover bloco',()=>mutate(session,'Bloco de texto removido',()=>{if(story.layers.length>1){story.layers=story.layers.filter(layer=>layer.id!==active.id);d.activeLayer=story.layers.at(-1).id}}),story.layers.length<2));controls.append(layerActions);
+    layerActions.append(layerSelect,layerButton('Adicionar bloco',()=>mutate(session,'Bloco de texto adicionado',()=>{const layer=makeTextLayer('Novo texto',api.uid(),client()?.branding,suggestTextLayerY(story.layers));story.layers.push(layer);d.activeLayer=layer.id})),layerButton('Duplicar bloco',()=>mutate(session,'Bloco de texto duplicado',()=>{const next=structuredClone(active);next.id=api.uid();next.y=Math.min(88,Number(active.y)+12);story.layers.push(next);d.activeLayer=next.id})),layerButton('Dividir texto',()=>{const candidate=structuredClone(active),second=splitTextLayer(candidate,api.uid);if(!second){showStatus(card,'Esse texto é curto demais para dividir automaticamente. Adicione um bloco para escrever o complemento.');return}positionSplitTextLayers(story.layers,candidate,second);mutate(session,'Texto dividido em blocos',()=>{active.text=candidate.text;active.y=candidate.y;const index=story.layers.indexOf(active);story.layers.splice(index+1,0,second);d.activeLayer=second.id})},String(active.text||'').trim().length<12),layerButton('Remover bloco',()=>mutate(session,'Bloco de texto removido',()=>{if(story.layers.length>1){story.layers=story.layers.filter(layer=>layer.id!==active.id);d.activeLayer=story.layers.at(-1).id}}),story.layers.length<2));controls.append(layerActions);
     const globalControls=document.createElement('div');globalControls.className='devil-design-global-controls';
     const globalFont=document.createElement('select');globalFont.setAttribute('aria-label','Fonte para todos os Stories');for(const [key,value] of Object.entries(STORY_FONT_PRESETS))globalFont.add(new Option(value.label,key));globalFont.value=d.globalFontPreset||'profile';
     const applyFont=layerButton('Aplicar a todos',()=>mutate(session,'Fonte aplicada a todos os Stories',()=>{d.globalFontPreset=globalFont.value;applyStoryFontPreset(d.stories,globalFont.value)}));
@@ -738,7 +777,7 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
     if(intent.kind==='redo') {if(restore(session,d.redoStack,d.undoStack))return 'Refiz a Ãºltima alteraÃ§Ã£o visual.';return 'Ainda nÃ£o hÃ¡ uma alteraÃ§Ã£o para refazer.';}
     if(intent.kind==='font'){record(session,'Preset de fonte alterado pela conversa');if(intent.global){d.globalFontPreset=intent.preset;applyStoryFontPreset(d.stories,intent.preset)}else applyStoryFontPreset(d.stories,intent.preset,{storyIndex:intent.index,layerId:d.activeStory===intent.index?d.activeLayer:null});persist(session);renderEditor(session);return intent.global?'Apliquei o preset '+STORY_FONT_PRESETS[intent.preset].label+' em todos os Stories.':'Apliquei o preset '+STORY_FONT_PRESETS[intent.preset].label+' somente ao Story '+(intent.index+1)+'.'}
     if(intent.kind==='textBackground'){const c=client()?.branding||{},color=c.secondary||c.colors?.secondary||'#241a33';record(session,'Fundo de texto alterado pela conversa');applyTextBackground(d.stories,{mode:intent.mode,color,storyIndex:intent.global?null:intent.index,layerId:intent.global||d.activeStory!==intent.index?null:d.activeLayer});if(intent.mode!=='none'){const targetStories=intent.global?d.stories:[d.stories[intent.index]];for(const part of targetStories)for(const layer of part?.layers||[])if(contrastRatio(color,layer.color)<4.5)layer.color=readableTextColor(color)}persist(session);renderEditor(session);return intent.mode==='none'?'Removi o fundo do texto conforme pediu.':'Apliquei uma faixa '+(intent.mode==='solid'?'sÃ³lida':'translÃºcida')+' com a cor da identidade visual '+(intent.global?'em todos os Stories.':'no Story '+(intent.index+1)+'.')}
-    if(intent.kind==='split'){const story=d.stories[intent.index];if(!story)return 'NÃ£o localizei esse Story no design atual.';const layer=story.layers.find(item=>d.activeStory===intent.index&&item.id===d.activeLayer)||story.layers.find(item=>item.id==='text')||story.layers.at(-1),candidate=structuredClone(layer),second=splitTextLayer(candidate,api.uid);if(!second)return 'Esse bloco Ã© curto demais para dividir com seguranÃ§a. VocÃª pode adicionar outro bloco e escrever o complemento.';record(session,'Texto dividido em blocos pela conversa');layer.text=candidate.text;if(/em cima.*embaixo|em cima.*em baixo/.test(normalize(message))){layer.y=24;second.y=68}else{second.y=suggestTextLayerY(story.layers.filter(item=>item.id!==layer.id))}story.layers.splice(story.layers.indexOf(layer)+1,0,second);d.activeStory=intent.index;d.activeLayer=second.id;persist(session);renderEditor(session);return 'Dividi o texto em dois blocos independentes no Story '+(intent.index+1)+'. A copy aprovada permanece intacta.'}
+    if(intent.kind==='split'){const story=d.stories[intent.index];if(!story)return 'NÃ£o localizei esse Story no design atual.';const layer=story.layers.find(item=>d.activeStory===intent.index&&item.id===d.activeLayer)||story.layers.find(item=>item.id==='text')||story.layers.at(-1),candidate=structuredClone(layer),second=splitTextLayer(candidate,api.uid);if(!second)return 'Esse bloco Ã© curto demais para dividir com seguranÃ§a. VocÃª pode adicionar outro bloco e escrever o complemento.';record(session,'Texto dividido em blocos pela conversa');layer.text=candidate.text;if(/em cima.*embaixo|em cima.*em baixo/.test(normalize(message))){layer.y=24;second.y=68}else{positionSplitTextLayers(story.layers,candidate,second);layer.y=candidate.y}story.layers.splice(story.layers.indexOf(layer)+1,0,second);d.activeStory=intent.index;d.activeLayer=second.id;persist(session);renderEditor(session);return 'Dividi o texto em dois blocos independentes no Story '+(intent.index+1)+'. A copy aprovada permanece intacta.'}
     if(intent.kind==='showPhotos'){d.activeStory=intent.index;session.design.photoPickerOpen=true;persist(session);renderEditor(session);return 'Abri a galeria de miniaturas no painel do editor. Escolha visualmente a foto do perfil para este Story.'}
     if(intent.kind==='overlay'){d.activeStory=intent.index;session.design.overlayPickerOpen=true;persist(session);renderEditor(session);return 'Selecione â€œAdicionar imagemâ€ para enviar um print ou escolha uma imagem da galeria para sobrepor neste Story. A imagem fica vinculada somente a esta sessÃ£o de design.'}
     if(intent.kind==='opinion'){const match=normalize(message).match(/story\s*(\d+)/),index=match?Number(match[1])-1:d.activeStory,story=d.stories[index];if(!story)return 'Ainda nÃ£o montei a prÃ©via visual. Quando ela estiver pronta, posso comentar qualquer Story sem alterar nada.';const textLayer=story.layers.find(layer=>layer.id==='text'),photo=photos(session).find(item=>item.id===story.photoAssetId),length=String(textLayer?.text||'').length,reason=d.direction?.designReview||'';return 'No Story '+(index+1)+', '+(photo?'a foto de '+photo.name+' dÃ¡ contexto visual':'o fundo estÃ¡ limpo')+' e o texto ocupa '+(length>260?'bastante espaÃ§o, entÃ£o vale conferir o respiro':'um volume que tende a ficar confortÃ¡vel de ler')+'. '+(reason?reason+' ':'')+'NÃ£o alterei o design. Se quiser, posso aplicar um ajuste especÃ­fico.';}
