@@ -99,6 +99,11 @@ test('splitting a visual text layer creates an independent second block without 
  const second=splitTextLayer(layer,()=> 'text-two');assert.ok(second);assert.equal(second.id,'text-two');assert.equal(layer.text+' '+second.text,original);assert.notEqual(second,layer);assert.equal(second.x,50);assert.ok(second.y>layer.y);
 });
 
+test('split placement chooses a free vertical gap instead of overlapping a block at the lower edge',()=>{
+ const layers=[{id:'headline',y:16},{id:'text',y:72},{id:'active',y:88}];const nextY=suggestTextLayerY(layers.filter(layer=>layer.id!=='active'));
+ assert.ok(nextY>=12&&nextY<=88);assert.notEqual(nextY,88);assert.ok(!layers.filter(layer=>layer.id!=='active').some(layer=>layer.y===nextY));
+});
+
 test('overlay image metadata is isolated and has editable position and size defaults',()=>{
  const overlay=createOverlayImage({id:'profile-photo-1',name:'Depoimento.png'},()=> 'overlay-1');
  assert.deepEqual(overlay,{id:'overlay-1',assetId:'profile-photo-1',name:'Depoimento.png',x:50,y:50,width:34,borderRadius:3,borderColor:'#ffffff',borderWidth:0,shadow:true});
