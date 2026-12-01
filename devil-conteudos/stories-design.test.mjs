@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay} from './stories-design.mjs';
-import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry} from './stories-copy.js';
+import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage} from './stories-copy.js';
 import {findEncodingProblems} from './encoding-check.mjs';
 
 test('encoding audit catches mojibake and question-mark replacement inside Portuguese words',()=>{
@@ -22,6 +22,29 @@ test('legacy encoding repair is display-only and handles single and double mojib
  assert.equal(repairLegacyEncodingForDisplay('CRIAÃ‡ÃƒO'),'CRIAÇÃO');
  assert.equal(stored,'DemonstraÃ§Ã£o · vocÃª');
  assert.equal(repairLegacyEncodingForDisplay('Stories prontos'),'Stories prontos');
+});
+
+test('general history resolves a saved Stories session by contentSessionId',()=>{
+ const episode={id:'episode-1',contentSessionId:'session-1',clientId:'profile-1',sequenceId:'SEQ_013',stories:[{text:'Copy persistida'}]};
+ assert.equal(resolveStoryHistorySessionId(episode,{'session-1':{id:'session-1'}}),'session-1');
+ assert.equal(resolveStoryHistorySessionId({...episode,contentSessionId:''},{'session-1':{id:'session-1',episode:{id:'episode-1'}}}),'session-1');
+});
+
+test('opening history hydrates a missing episode without replacing existing conversation or session identity',()=>{
+ const episode={id:'episode-1',contentSessionId:'session-1',sequenceId:'SEQ_013',clientId:'profile-1',stories:[{text:'Copy aprovada'}]};
+ const original={id:'session-1',contentSessionId:'session-1',profileId:'profile-1',userId:'user-1',messages:[{id:'m1',role:'user',content:'Pedido original'}],creationBrief:{goal:'Objetivo original'},sequenceId:'SEQ_013'};
+ const restored=hydrateStoryHistorySession(original,episode,'profile-1','user-1');
+ assert.equal(restored.id,'session-1');assert.equal(restored.contentSessionId,'session-1');assert.equal(restored.sequenceId,'SEQ_013');
+ assert.deepEqual(restored.messages,original.messages);assert.deepEqual(restored.creationBrief,original.creationBrief);assert.equal(restored.episode.stories[0].text,'Copy aprovada');
+ assert.equal(original.episode,undefined);assert.equal(original.messages.length,1);
+});
+
+test('restored copy becomes one idempotent assistant message without changing story text',()=>{
+ const episode={id:'episode-1',contentSessionId:'session-1',sequenceId:'SEQ_013',stories:[{point:'Abertura',text:'Texto aprovado sem alterações'}],cta:'Acesse a aula'};
+ const session={id:'session-1',messages:[{id:'user-1',role:'user',content:'Meu pedido original'}]};
+ assert.equal(ensureSavedStoryCopyMessage(session,episode),true);assert.equal(ensureSavedStoryCopyMessage(session,episode),false);
+ assert.equal(session.messages.length,2);assert.equal(session.messages[1].id,'history-copy-episode-1');
+ assert.equal(JSON.parse(session.messages[1].content).stories[0].text,'Texto aprovado sem alterações');
 });
 
 test('patch changes only approved visual fields on the named story layer',()=>{

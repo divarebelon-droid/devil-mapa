@@ -58,6 +58,15 @@
       }
     };
 
+    window.devilCreationHub = window.devilCreationHub || {};
+    window.devilCreationHub.openStoriesChat = () => {
+      formatSelect.value = 'stories';
+      choosingFormat = true;
+      formatSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      choosingFormat = false;
+      show('chat');
+    };
+
     const setFormat = value => {
       if (!formats.includes(value)) return;
       formatSelect.value = value;
