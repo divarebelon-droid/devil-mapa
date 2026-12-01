@@ -33,6 +33,18 @@ export function mergeStrategyAttachmentResults(item,asset,extraction,{now=new Da
 }
 export function rankRelevantKnowledge(items,query,{limit=3,threshold=1}={}){const terms=new Set(words(query));if(!terms.size)return[];return(items||[]).map((item,index)=>{const text=[item.title,item.area,item.category,item.tags,item.text,item.knowledgeSummary].flat().join(' '),tokens=words(text),unique=new Set(tokens),overlap=[...terms].filter(term=>unique.has(term)).length,coverage=overlap/terms.size;return{item,index,score:overlap+coverage}}).filter(row=>row.score>=threshold).sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,Math.max(0,limit)).map(row=>row.item)}
 export function selectProfileKnowledge(brainRows,profileId,library,query,{memoryLimit=3,libraryLimit=5}={}){const pid=String(profileId||''),memory=[];for(const row of brainRows||[]){if(String(row.profileId||row.clientId||'')!==pid)continue;if(row.knowledgeSummary||row.text)memory.push({category:'O que a Devil sabe',title:'Resumo do perfil',text:row.knowledgeSummary||row.text});for(const [key,category]of [['routineItems','Rotina'],['backstageItems','Bastidores'],['storyItems','Hist\u00f3rias']])for(const entry of row[key]||[])memory.push({...entry,category})}const categories=['O que a Devil sabe','Rotina','Bastidores','Hist\u00f3rias'];const secondBrain=categories.flatMap(category=>rankRelevantKnowledge(memory.filter(item=>item.category===category),query,{limit:memoryLimit,threshold:1}));return{secondBrain,strategicKnowledge:rankRelevantKnowledge((library||[]).filter(item=>item.status==='approved'&&item.active!==false),query,{limit:libraryLimit,threshold:1})}}
+export function selectStrategyRecommendation(analysis,index=null){const rows=Array.isArray(analysis?.recommendations)?analysis.recommendations:[];const selected=Number.isInteger(Number(index))&&index!==null?rows[Number(index)]:null;return selected||rows.find(item=>item?.contentObjective||item?.contentTitle)||null}
+
+export function mergeStrategySessionMessages(current={},incoming={}){
+ const messages=new Map();
+ for(const message of [...(Array.isArray(current?.messages)?current.messages:[]),...(Array.isArray(incoming?.messages)?incoming.messages:[])]){
+  const key=String(message?.id||[message?.role,message?.requestId,message?.generationId,message?.createdAt,message?.content||message?.analysis?.summary||''].join('|'));
+  if(key)messages.set(key,message);
+ }
+ const currentTime=Date.parse(current?.updatedAt||current?.createdAt||0)||0,incomingTime=Date.parse(incoming?.updatedAt||incoming?.createdAt||0)||0;const latest=incomingTime>=currentTime?{...(current||{}),...(incoming||{})}:{...(incoming||{}),...(current||{})};
+ return{...latest,messages:[...messages.values()].sort((a,b)=>(Date.parse(a?.createdAt||0)||0)-(Date.parse(b?.createdAt||0)||0))};
+}
+
 export function mergeConversationLocalState(cloud={},local={}){
  const newest=(a,b)=>{if(!a)return b;if(!b)return a;const at=Date.parse(a.updatedAt||a.createdAt||0)||0,bt=Date.parse(b.updatedAt||b.createdAt||0)||0;return bt>=at?b:a};
  const mergeRows=(a=[],b=[])=>{const rows=new Map((Array.isArray(a)?a:[]).map((item,index)=>[String(item?.id||index),item]));for(const [index,item]of (Array.isArray(b)?b.entries():[])){const id=String(item?.id||index);rows.set(id,newest(rows.get(id),item))}return[...rows.values()]};
