@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay} from './stories-design.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage,createStoryHistoryBaseSession} from './stories-copy.js';
 import {findEncodingProblems} from './encoding-check.mjs';
 import {rankRelevantKnowledge,selectProfileKnowledge,mergeConversationLocalState,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,findLinkedContentSession,normalizeStrategyAnalysis,normalizeStrategyContentFormat,validateStrategyFileLimits,splitKnowledgeChunks,prepareKnowledgeSyncItems,collectStrategyUsageRows} from './strategy-intelligence.mjs';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs';
 
-test('strategy backend keeps owner-only material analysis and allows only profile-bound strategy routes',()=>{
- const source=readFileSync(new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url),'utf8');
+const strategyBackendSource=new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url);
+test('strategy backend keeps owner-only material analysis and allows only profile-bound strategy routes',{skip:!existsSync(strategyBackendSource)},()=>{
+ const source=readFileSync(strategyBackendSource,'utf8');
  assert.match(source,/request\.action==='analyzeMaterial'[\s\S]{0,100}analysisRequestOnce_\(request,analyzeMaterial_\)/);
  assert.match(source,/request\.action==='processStrategicKnowledgeMedia'[\s\S]{0,140}analysisRequestOnce_\(request,processStrategicKnowledgeMedia_\)/);
  assert.match(source,/function processStrategicKnowledgeMedia_\(request\)[\s\S]{0,100}verifyCopyUser_\(request\.idToken\)/);
