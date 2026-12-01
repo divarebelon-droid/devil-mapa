@@ -450,6 +450,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     const activeSession=currentStrategySession(),lastUser=[...(activeSession?.messages||[])].reverse().find(message=>message.role==='user'),resumeFailed=!!(activeSession?.status==='response_failed_no_automatic_retry'&&activeSession.pendingRequestId&&String(lastUser?.content||'').startsWith(String(text||'').trim()));
     let session=activeSession;
     if(!session||initial&&!resumeFailed&&session.messages?.length){session=createStrategySession(client);if(!session)return}
+    if(!Array.isArray(session.messages))session.messages=[];
     button.disabled=true;const retryButton=initial?strategyRetryButton(status):null;if(retryButton)retryButton.hidden=true;status.textContent='A Devil est\u00e1 examinando o cen\u00e1rio\u2026';
     let requestId='',stage='processing_attachments';
     try{
