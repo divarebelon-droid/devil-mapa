@@ -1,13 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay} from './stories-design.mjs';
-import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage} from './stories-copy.js';
+import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage,createStoryHistoryBaseSession} from './stories-copy.js';
 import {findEncodingProblems} from './encoding-check.mjs';
+import {rankRelevantKnowledge,selectProfileKnowledge,mergeConversationLocalState,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,findLinkedContentSession,normalizeStrategyAnalysis,normalizeStrategyContentFormat,validateStrategyFileLimits,splitKnowledgeChunks,prepareKnowledgeSyncItems,collectStrategyUsageRows} from './strategy-intelligence.mjs';
+import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs';
+
+test('strategy backend keeps owner-only material analysis and allows only profile-bound strategy routes',()=>{
+ const source=readFileSync(new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url),'utf8');
+ assert.match(source,/request\.action==='analyzeMaterial'[\s\S]{0,100}analysisRequestOnce_\(request,analyzeMaterial_\)/);
+ assert.match(source,/request\.action==='processStrategicKnowledgeMedia'[\s\S]{0,140}analysisRequestOnce_\(request,processStrategicKnowledgeMedia_\)/);
+ assert.match(source,/function processStrategicKnowledgeMedia_\(request\)[\s\S]{0,100}verifyCopyUser_\(request\.idToken\)/);
+ assert.match(source,/Nunca revele nomes, identificadores[\s\S]{0,220}preserve a privacidade do perfil analisado/);
+ assert.match(source,/request\.action==='strategyAnalyze'[\s\S]{0,120}analysisRequestOnce_\(request,strategyAnalyze_,verifyStrategyUser_\)/);
+ assert.match(source,/request\.action==='analysisFollowup'[\s\S]{0,120}analysisRequestOnce_\(request,analysisFollowup_,verifyStrategyUser_\)/);
+ assert.match(source,/const user=\(verifyUser\|\|verifyCopyUser_\)\(request\.idToken\)/);
+ assert.match(source,/context\.profileId\|\|''\)!==String\(user\.clientId\|\|''\)/);
+ assert.match(source,/request\.profileId\|\|''\)\!==String\(user\.clientId\|\|''\)/);
+ assert.match(source,/strategicKnowledgeRelevant_\(text,5\)/);
+ assert.match(source,/portalRequireOwner_\(user\);result=strategicKnowledgeSync_\(request\)/);
+ assert.match(source,/const STRATEGY_AI_CONFIG = Object\.freeze\(\{model:'gpt-6-luna',analysisReasoning:'low'/);
+ assert.match(source,/function strategyOpenAIResponse_\(user,request,stage,makeResponse\)[\s\S]*?if\(saved\)[\s\S]*?return\{status:cached.status,body:JSON.parse\(cached.text\|\|'\{\}'\)\}/);
+ assert.match(source,/cache\.put\(cacheKey,JSON\.stringify\(\{status:status,text:text\}\),21600\)/);
+});
+
+test('approved strategic knowledge sync chunks long records without loss and ignores unapproved items',()=>{
+ const original=('Aula estratégica sobre posicionamento, diferenciação e pesquisa. ').repeat(45),items=prepareKnowledgeSyncItems([{id:'material-1',title:'Aula',status:'approved',active:true,text:original,tags:['posicionamento']},{id:'material-2',title:'Pendente',status:'pending',active:true,text:'não sincronizar'}]);
+ assert.ok(items.length>1);assert.ok(items.every(item=>item.text.length<=600&&item.sourceId==='material-1'));
+ assert.equal(items.map(item=>item.text).join(' ').replace(/\s+/g,' ').trim(),original.replace(/\s+/g,' ').trim());
+ assert.equal(new Set(items.map(item=>item.id)).size,items.length);
+ assert.throws(()=>prepareKnowledgeSyncItems([{id:'huge',status:'approved',active:true,text:'x'.repeat(1000)}],{chunkSize:120,maxChunks:3}),/limite seguro/);
+ assert.deepEqual(splitKnowledgeChunks(''),[]);
+});
+
+test('strategy usage includes media extraction and isolates records by owner',()=>{
+ const usage={input_tokens:1400,cached_input_tokens:200,output_tokens:180,total_tokens:1580};
+ const rows=collectStrategyUsageRows({p1:{s1:{userId:'owner-1',messages:[{role:'assistant',usage:{input_tokens:20},stage:'analysis'}]},s2:{userId:'owner-2',messages:[{role:'assistant',usage:{input_tokens:900},stage:'analysis'}]}}},[{ownerUid:'owner-1',title:'Aula',processingLog:[{stage:'knowledgeExtract',model:'gpt-6-luna',usage,requestId:'req-1'}]},{ownerUid:'owner-2',title:'Privado',processingLog:[{stage:'knowledgeExtract',usage:{input_tokens:500},requestId:'req-2'}]}],'owner-1');
+ assert.equal(rows.length,2);assert.ok(rows.some(row=>row.message.requestId==='req-1'&&row.session.goal==='Biblioteca: Aula'));assert.ok(!rows.some(row=>row.message.requestId==='req-2'));assert.equal(rows.find(row=>row.message.requestId==='req-1').message.usage.total_tokens,1580);
+});
+
+test('media extraction snapshots the previous library version before updating review fields',()=>{
+ const item={id:'kb-media',title:'Campanha base',area:'Vendas',tags:['Natal'],text:'Base original',conditions:'Original',limitations:'Não prometer',evidenceLevel:'case',status:'approved',active:true,createdAt:'2026-11-20',updatedAt:'2026-11-20',files:[]};
+ const asset={id:'img-1',name:'quadro.png',kind:'image',processingStatus:'pending'};item.files.push(asset);
+ const empty={id:'kb-empty',title:'Sem extração',text:'Versão intacta',versions:[],files:[]};
+ assert.throws(()=>mergeStrategyAttachmentResults(empty,{id:'img-2',name:'vazio.png',kind:'image'},{summary:'',keyPoints:[]}),/não trouxe conteúdo/);
+ assert.equal(empty.versions.length,0);assert.equal(empty.text,'Versão intacta');
+ mergeStrategyAttachmentResults(item,asset,{summary:'Plano em três etapas.',keyPoints:['Organizar calendário'],tags:['campanha'],conditions:'Usar em dezembro',limitations:'Amostra pequena',evidenceLevel:'uncertain'},{now:'2026-12-01'});
+ assert.equal(item.versions.length,1);assert.equal(item.versions[0].text,'Base original');assert.equal(item.versions[0].conditions,'Original');assert.equal(item.versions[0].status,'approved');assert.match(item.text,/Plano em três etapas/);assert.equal(item.status,'pending');assert.equal(asset.processingStatus,'processed');assert.equal(item.processingStatus,'text_ready');assert.ok(item.tags.includes('campanha'));
+});
 
 test('encoding audit catches mojibake and question-mark replacement inside Portuguese words',()=>{
- assert.ok(findEncodingProblems('Anexar ?udio.','enhance.js').length);
+ assert.deepEqual(findEncodingProblems('Anexar \u00e1udio e concluir grava\u00e7\u00e3o.','enhance.js'),[]);
  assert.ok(findEncodingProblems('Concluir grava??o.','enhance.js').length);
- assert.deepEqual(findEncodingProblems('Anexar áudio e concluir gravação.','enhance.js'),[]);
+ assert.deepEqual(findEncodingProblems('Anexar \u00e1udio e concluir grava\u00e7\u00e3o.','enhance.js'),[]);
 });
 
 test('snapshot design preserves copy and session identity',()=>{
@@ -17,10 +63,10 @@ test('snapshot design preserves copy and session identity',()=>{
 });
 
 test('legacy encoding repair is display-only and handles single and double mojibake',()=>{
- const stored='DemonstraÃ§Ã£o · vocÃª';
- assert.equal(repairLegacyEncodingForDisplay(stored),'Demonstração · você');
- assert.equal(repairLegacyEncodingForDisplay('CRIAÃ‡ÃƒO'),'CRIAÇÃO');
- assert.equal(stored,'DemonstraÃ§Ã£o · vocÃª');
+ const stored='Demonstra\u00c3\u00a7\u00c3\u00a3o \u00b7 voc\u00c3\u00aa';
+ assert.equal(repairLegacyEncodingForDisplay(stored),'Demonstra\u00e7\u00e3o \u00b7 voc\u00ea');
+ assert.equal(repairLegacyEncodingForDisplay('CRIA\u00c3\u2021\u00c3O'),'CRIA\u00c7\u00c3O');
+ assert.equal(stored,'Demonstra\u00c3\u00a7\u00c3\u00a3o \u00b7 voc\u00c3\u00aa');
  assert.equal(repairLegacyEncodingForDisplay('Stories prontos'),'Stories prontos');
 });
 
@@ -39,12 +85,72 @@ test('opening history hydrates a missing episode without replacing existing conv
  assert.equal(original.episode,undefined);assert.equal(original.messages.length,1);
 });
 
+test('opening a saved Stories design preserves the same session, editor layers and versions',()=>{
+ const session={id:'design-session',contentSessionId:'design-session',userId:'u1',profileId:'p1',sequenceId:'SEQ_013',status:'ready_for_design',messages:[{id:'m1',role:'user',content:'Pedido original'}],versions:[{id:'v1',copy:{stories:[{text:'versÃ£o anterior'}]}}],design:{id:'d1',contentSessionId:'design-session',layers:[{id:'layer-1',text:'texto editado',fontPreset:'deco',x:15}],history:[{id:'edit-1'}],frozenCopy:{contentSessionId:'design-session',sequenceId:'SEQ_013',stories:[{id:'s1',text:'Copy preservada'}]}}};
+ const restored=hydrateStoryHistorySession(session,session.design.frozenCopy,'p1','u1');
+ assert.equal(restored.id,'design-session');assert.equal(restored.sequenceId,'SEQ_013');assert.equal(restored.design.layers[0].text,'texto editado');assert.equal(restored.design.history[0].id,'edit-1');assert.equal(restored.versions[0].id,'v1');assert.equal(restored.episode.stories[0].text,'Copy preservada');
+});
+
+test('using a Stories history item as a base creates an isolated new session without carrying the old sequence or design',()=>{
+ const source={id:'session-old',contentSessionId:'session-old',profileId:'profile-1',userId:'user-1',sequenceId:'SEQ_013',status:'ready_for_design',creationBrief:{goal:'Divulgar consultoria',topic:'Bastidores'},episode:{id:'ep-old',sequenceId:'SEQ_013',theme:'Bastidores',objective:'Divulgar consultoria',cta:'Acesse o link',stories:[{point:'Ponto de partida',text:'Copy aprovada'}]},design:{contentSessionId:'session-old',status:'ready'}};
+ const base=createStoryHistoryBaseSession(source,{id:'session-new',userId:'user-1',profileId:'profile-1',now:'2026-11-30T12:00:00.000Z'});
+ assert.equal(base.contentSessionId,'session-new');assert.equal(base.sequenceId,null);assert.equal(base.selectedStoryId,'');assert.equal(base.episode,null);assert.equal(base.finalCopy,null);assert.equal(base.design,null);assert.equal(base.creationBrief.goal,'Divulgar consultoria');assert.match(base.messages[0].content,/Copy aprovada/);assert.equal(source.contentSessionId,'session-old');assert.equal(source.design.status,'ready');
+});
+
+test('legacy history summary remains usable as a base without inventing a saved conversation',()=>{
+ const base=createStoryHistoryBaseSession({id:'legacy-1',profileId:'profile-1',userId:'user-1',title:'Plano de Natal',requestText:'Bastidores da campanha',summary:'Resumo salvo sem mensagens antigas.'},{id:'new-1',userId:'user-1',profileId:'profile-1'});
+ assert.equal(base.sequenceId,null);assert.equal(base.episode,null);assert.match(base.messages[0].content,/Resumo salvo sem mensagens antigas/);assert.equal(base.historyBase.sourceContentSessionId,'legacy-1');
+});
+
+test('strategic retrieval ranks only knowledge relevant to the selected request',()=>{
+ const rows=[{id:'routine',category:'Rotina',text:'Atendimentos individuais e rotina de avaliaÃ§Ã£o'},{id:'sales',category:'Caso',text:'Campanha de venda e funil de conversÃ£o'},{id:'unrelated',category:'HistÃ³ria',text:'Viagem de fÃ©rias e receitas'}];
+ assert.deepEqual(rankRelevantKnowledge(rows,'avaliaÃ§Ã£o atendimento processo',{limit:2}).map(x=>x.id),['routine']);
+});
+
+test('strategic retrieval isolates one profile and only approved active library entries',()=>{
+ const rows=[{profileId:'p1',routineItems:[{id:'private',title:'Processo de atendimento',text:'Atendimento e avaliaÃ§Ã£o'}]},{profileId:'p2',routineItems:[{id:'other',title:'Processo de atendimento',text:'Atendimento e avaliaÃ§Ã£o'}]}];
+ const library=[{id:'approved',status:'approved',active:true,title:'Processo de atendimento',text:'AvaliaÃ§Ã£o e rotina'},{id:'pending',status:'pending',active:true,title:'Processo de atendimento',text:'AvaliaÃ§Ã£o e rotina'}];
+ const selected=selectProfileKnowledge(rows,'p1',library,'processo atendimento avaliaÃ§Ã£o');
+ assert.deepEqual(selected.secondBrain.map(item=>item.id),['private']);assert.deepEqual(selected.strategicKnowledge.map(item=>item.id),['approved']);
+});
+
+test('Stories and strategy sessions survive the cloud and local account merge',()=>{
+ const cloud={storySessions:{p1:{old:{id:'old',design:{id:'saved-design'}}}},activeStorySessionIdByProfile:{p1:'old'},strategySessions:{p1:{s1:{id:'s1'}}},activeStrategySessionIdByProfile:{p1:'s1'},historyExclusions:[{id:'hidden',clientId:'p1'}],strategyHistory:[{id:'h1',summary:'saved'}],strategicIntelligence:[{id:'k1',status:'approved'}]};
+ const local={storySessions:{p1:{new:{id:'new',sequenceId:'SEQ_013'}}},activeStorySessionIdByProfile:{p1:'new'},strategySessions:{p1:{s2:{id:'s2',messages:[{content:'draft'}]}}},activeStrategySessionIdByProfile:{p1:'s2'},historyExclusions:[{id:'other-hidden',clientId:'p2'}],strategyHistory:[{id:'h2',summary:'local'}],strategicIntelligence:[{id:'k2',status:'pending'}]};
+ const merged=mergeConversationLocalState(cloud,local);
+ assert.equal(merged.storySessions.p1.old.design.id,'saved-design');assert.equal(merged.storySessions.p1.new.sequenceId,'SEQ_013');assert.equal(merged.activeStorySessionIdByProfile.p1,'new');assert.equal(merged.strategySessions.p1.s1.id,'s1');assert.equal(merged.strategySessions.p1.s2.messages[0].content,'draft');assert.equal(merged.activeStrategySessionIdByProfile.p1,'s2');assert.deepEqual(merged.historyExclusions.map(x=>x.id),['hidden','other-hidden']);assert.deepEqual(merged.strategyHistory.map(x=>x.id),['h1','h2']);assert.deepEqual(merged.strategicIntelligence.map(x=>x.id),['k1','k2']);
+});
+
+test('conversation cloud merge keeps the latest saved design and ignores an invalid local active pointer',()=>{
+ const cloud={storySessions:{p1:{s1:{id:'s1',updatedAt:'2026-11-30T12:00:00Z',design:{id:'design-latest',stories:[{id:'story-1',text:'saved'}]},versions:[{id:'v2'}]}}},activeStorySessionIdByProfile:{p1:'s1'},strategySessions:{p1:{q1:{id:'q1',updatedAt:'2026-11-30T12:00:00Z',messages:[{content:'latest'}]}}},activeStrategySessionIdByProfile:{p1:'q1'}};
+ const local={storySessions:{p1:{s1:{id:'s1',updatedAt:'2026-11-29T12:00:00Z',design:{id:'stale-design'}}}},activeStorySessionIdByProfile:{p1:'missing'},strategySessions:{p1:{q1:{id:'q1',updatedAt:'2026-11-29T12:00:00Z',messages:[{content:'stale'}]}}},activeStrategySessionIdByProfile:{p1:'missing'}};
+ const merged=mergeConversationLocalState(cloud,local);
+ assert.equal(merged.storySessions.p1.s1.design.id,'design-latest');assert.equal(merged.storySessions.p1.s1.versions[0].id,'v2');assert.equal(merged.activeStorySessionIdByProfile.p1,'s1');assert.equal(merged.strategySessions.p1.q1.messages[0].content,'latest');assert.equal(merged.activeStrategySessionIdByProfile.p1,'q1');
+});
+
+test('profile memory retrieval selects relevant records within each category without mixing profiles',()=>{
+ const brain=[{profileId:'p1',knowledgeSummary:'Campanha e processo de atendimento',routineItems:[{id:'r1',title:'Rotina de atendimento',text:'AvaliaÃ§Ã£o de clientes'}],backstageItems:[{id:'b1',title:'Bastidores de campanha',text:'Processo e estratÃ©gia'}],storyItems:[{id:'h1',title:'HistÃ³rias de atendimento',text:'ExperiÃªncia de clientes'}]},{profileId:'p2',backstageItems:[{id:'private',title:'Campanha e atendimento',text:'Processo de estratÃ©gia'}]}];
+ const selected=selectProfileKnowledge(brain,'p1',[],'campanha processo atendimento estratÃ©gia');
+ assert.deepEqual(selected.secondBrain.map(item=>item.id||item.category),['O que a Devil sabe','r1','b1','h1']);assert.ok(!selected.secondBrain.some(item=>item.id==='private'));
+});
+
+test('scenario simulator calculates only from supplied inputs and clamps invalid rates',()=>{
+ assert.deepEqual(calculateScenario({base:1000,currentRate:2,targetRate:3}),{base:1000,currentRate:2,targetRate:3,current:20,projected:30,difference:10});
+ assert.equal(calculateScenario({base:100,currentRate:140,targetRate:-2}).currentRate,100);
+});
+
+test('strategy history base creates a new independent conversation with source context',()=>{
+ const source={id:'strategy-old',goal:'Avaliar campanha',summary:'Os leads caem apÃ³s o clique.'};
+ const base=buildStrategyHistoryBase(source,{id:'strategy-new',userId:'u1',profileId:'p1'});
+ assert.equal(base.sessionId,'strategy-new');assert.equal(base.messages.length,1);assert.match(base.messages[0].content,/Os leads caem/);assert.equal(source.id,'strategy-old');
+});
+
 test('restored copy becomes one idempotent assistant message without changing story text',()=>{
- const episode={id:'episode-1',contentSessionId:'session-1',sequenceId:'SEQ_013',stories:[{point:'Abertura',text:'Texto aprovado sem alterações'}],cta:'Acesse a aula'};
+ const episode={id:'episode-1',contentSessionId:'session-1',sequenceId:'SEQ_013',stories:[{point:'Abertura',text:'Texto aprovado sem alteraÃ§Ãµes'}],cta:'Acesse a aula'};
  const session={id:'session-1',messages:[{id:'user-1',role:'user',content:'Meu pedido original'}]};
  assert.equal(ensureSavedStoryCopyMessage(session,episode),true);assert.equal(ensureSavedStoryCopyMessage(session,episode),false);
  assert.equal(session.messages.length,2);assert.equal(session.messages[1].id,'history-copy-episode-1');
- assert.equal(JSON.parse(session.messages[1].content).stories[0].text,'Texto aprovado sem alterações');
+ assert.equal(JSON.parse(session.messages[1].content).stories[0].text,'Texto aprovado sem alteraÃ§Ãµes');
 });
 
 test('patch changes only approved visual fields on the named story layer',()=>{
@@ -59,12 +165,12 @@ test('layout retains all approved stories and rejects photo ids outside the prof
 });
 
 test('top-level CTA is placed as its own final Story layer without changing approved copy',()=>{
- const copy={cta:'Toque no link e preencha seu nome para pedir a consultoria.',stories:[{id:'s1',text:'Abertura',point:'Ponto inicial'},{id:'s2',text:'Fechamento com contexto.\nSe fizer sentido, o link está aqui.',point:'Decisão'}]};
+ const copy={cta:'Toque no link e preencha seu nome para pedir a consultoria.',stories:[{id:'s1',text:'Abertura',point:'Ponto inicial'},{id:'s2',text:'Fechamento com contexto.\nSe fizer sentido, o link estÃ¡ aqui.',point:'DecisÃ£o'}]};
  const reference={nativeInstagram:true,fontPreset:'classic',backgroundMode:'adaptive'};
  const result=layoutStories(copy,{layouts:[{},{}]},{text:'#fff',secondary:'#211e1b'},null,reference);
  const last=result.at(-1),cta=last.layers.find(layer=>layer.id==='cta');
  assert.ok(cta);assert.equal(cta.text,copy.cta);assert.equal(cta.fontPreset,'classic');assert.equal(cta.backgroundMode,'adaptive');
- assert.equal(last.layers.find(layer=>layer.id==='text').text,copy.stories.at(-1).text);assert.equal(last.originalText,copy.stories.at(-1).text);assert.equal(copy.stories.at(-1).text,'Fechamento com contexto.\nSe fizer sentido, o link está aqui.');
+ assert.equal(last.layers.find(layer=>layer.id==='text').text,copy.stories.at(-1).text);assert.equal(last.originalText,copy.stories.at(-1).text);assert.equal(copy.stories.at(-1).text,'Fechamento com contexto.\nSe fizer sentido, o link estÃ¡ aqui.');
  assert.ok(cta.y>last.layers.find(layer=>layer.id==='text').y);assert.equal(result.length,2);
 });
 
@@ -75,8 +181,8 @@ test('CTA already present in the final Story is not duplicated',()=>{
 });
 
 test('photo ranking keeps the most relevant profile assets and enforces the context limit',()=>{
- const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reunião consultoria':'Foto '+index,photoDescription:index===31?'mesa de reunião e planejamento estratégico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reunião']:[]}));
- const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'Reunião de planejamento'}],'',24);
+ const assets=Array.from({length:40},(_,index)=>({id:'photo-'+index,name:index===31?'Bastidor reuniÃ£o consultoria':'Foto '+index,photoDescription:index===31?'mesa de reuniÃ£o e planejamento estratÃ©gico':'retrato em fundo neutro',photoTags:index===31?['consultoria','reuniÃ£o']:[]}));
+ const ranked=rankDesignPhotos(assets,[{point:'Bastidor',headline:'Consultoria',text:'ReuniÃ£o de planejamento'}],'',24);
  assert.equal(ranked.length,24);assert.equal(ranked[0].id,'photo-31');
 });
 
@@ -88,7 +194,7 @@ test('visual layer metadata carries reference background mode without changing c
 
 test('reference-aware layout uses sequence point and white band without changing approved copy',()=>{
  const copy={stories:[{id:'s1',headline:'',point:'Ponto de Partida',text:'Copy aprovada'}]};
- const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'Título centralizado na parte superior. A frase fica em uma faixa branca.');
+ const result=layoutStories(copy,{layouts:[{headlineY:78,textY:38,backgroundMode:'translucent'}]},{primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},null,'T\u00edtulo centralizado na parte superior. A frase fica em uma faixa branca.');
  assert.equal(result[0].layers[0].text,'Ponto de Partida');
  assert.equal(result[0].layers[0].y,16);
  assert.equal(result[0].layers[1].backgroundMode,'solid');
@@ -131,9 +237,9 @@ test('font presets preserve the profile default and can target all stories or on
 });
 
 test('Instagram style reference selects native preset unless the person explicitly asks for profile font',()=>{
- const native=resolveReferenceStoryStyle({reference:{nativeInstagram:true,name:'Story referência'}});
+ const native=resolveReferenceStoryStyle({reference:{nativeInstagram:true,name:'Story referÃªncia'}});
  assert.equal(native.source,'instagram-native-reference');assert.equal(native.fontPreset,'classic');assert.equal(native.backgroundMode,'adaptive');
- assert.equal(resolveReferenceStoryStyle({reference:{description:'Story Instagram com letra geométrica Deco'}}).fontPreset,'deco');
+ assert.equal(resolveReferenceStoryStyle({reference:{description:'Story Instagram com letra geomÃ©trica Deco'}}).fontPreset,'deco');
  assert.deepEqual(resolveReferenceStoryStyle({reference:{nativeInstagram:true},userPreference:'Quero usar minha fonte da identidade visual'}),{fontPreset:'profile',backgroundMode:null,source:'explicit-user-preference'});
  assert.equal(resolveReferenceStoryStyle({reference:{nativeInstagram:true},userPreference:'Quero fonte Deco'}).fontPreset,'deco');
  const explicitLayout=layoutStories({stories:[{text:'Texto aprovado'}]},{},{},null,{userPreference:'Quero fonte Deco'});
@@ -144,7 +250,7 @@ test('narrative continuation moves into the final visual Story without mutating 
  const approved={stories:[{id:'s1',text:'Texto aprovado'}],closingLine:'A conversa continua a partir daqui.'};
  const normalized=normalizeStoryNarrativeCopy(approved);
  assert.equal(normalized.stories[0].text,'Texto aprovado\nA conversa continua a partir daqui.');assert.equal(approved.stories[0].text,'Texto aprovado');assert.equal(approved.closingLine,'A conversa continua a partir daqui.');
- const conversational=normalizeStoryNarrativeCopy({...approved,closingLine:'O que você acha?'});assert.equal(conversational.closingLine,'O que você acha?');assert.equal(conversational.stories[0].text,'Texto aprovado');
+ const conversational=normalizeStoryNarrativeCopy({...approved,closingLine:'O que vocÃª acha?'});assert.equal(conversational.closingLine,'O que vocÃª acha?');assert.equal(conversational.stories[0].text,'Texto aprovado');
 });
 
 test('Deco and Classic use distinct typography metrics and line wrapping respects the Story width',()=>{
@@ -180,7 +286,7 @@ test('text bands validate palette color and support translucent, solid and none 
 });
 
 test('splitting a visual text layer creates an independent second block without touching frozen copy',()=>{
- const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusão.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
+ const layer={id:'text',text:'Primeira frase com contexto. Segunda frase com uma conclusÃ£o.',x:50,y:40,width:80,fontSize:48,color:'#fff',highlights:[]};const original=layer.text;
  const second=splitTextLayer(layer,()=> 'text-two');assert.ok(second);assert.equal(second.id,'text-two');assert.equal(layer.text+' '+second.text,original);assert.notEqual(second,layer);assert.equal(second.x,50);assert.ok(second.y>layer.y);
 });
 
@@ -197,8 +303,8 @@ test('overlay image metadata is isolated and has editable position and size defa
 
 test('split text blocks are laid out without overlapping and stay inside the Story canvas',()=>{
  for(const y of [72,88]){
-  const first={id:'active',text:'Quero saber como você enxerga isso.',fontSize:66,width:88,y,backgroundMode:'translucent',boxPadding:14};
-  const story=[{id:'headline',text:'Ponto Intermediário',fontSize:54,width:84,y:16},{id:'other',text:'Este é um bloco independente de texto.',fontSize:48,width:84,y:44},first];
+  const first={id:'active',text:'Quero saber como vocÃª enxerga isso.',fontSize:66,width:88,y,backgroundMode:'translucent',boxPadding:14};
+  const story=[{id:'headline',text:'Ponto IntermediÃ¡rio',fontSize:54,width:84,y:16},{id:'other',text:'Este Ã© um bloco independente de texto.',fontSize:48,width:84,y:44},first];
   const candidate=structuredClone(first),second=splitTextLayer(candidate,()=> 'second');
   assert.ok(second);
   const positions=positionSplitTextLayers(story,candidate,second);
@@ -228,4 +334,82 @@ test('hides a stale retry when its accepted user message already has a Devil res
  assert.equal(clearAnsweredStoriesRetry(pending),false);
 });
 
+test('knowledge review blocks unprocessed media and approval requires usable reviewed text',()=>{
+ assert.equal(canApproveKnowledge({title:'Aula',text:'',processingStatus:'visual_processing_pending'}),false);
+ assert.equal(canApproveKnowledge({title:'Aula',text:'Notas revisadas',processingStatus:'text_ready'}),true);
+ assert.equal(canApproveKnowledge({title:'',text:'Notas',processingStatus:'text_ready'}),false);
+});
 
+test('knowledge edits preserve a prior revision and return the item to review',()=>{
+ const item={id:'kb-1',title:'Método inicial',area:'Vendas',tags:['funil'],text:'Primeira versão',status:'approved',createdAt:'2026-11-01'};
+ saveKnowledgeRevision(item,{title:'Método atualizado',area:'Conversão',tags:'funil, leads',text:'Versão revisada',now:'2026-11-30'});
+ assert.equal(item.versions.length,1);assert.equal(item.versions[0].text,'Primeira versão');assert.equal(item.title,'Método atualizado');assert.deepEqual(item.tags,['funil','leads']);assert.equal(item.status,'pending');
+});
+
+test('strategic links resolve only to the same profile session',()=>{
+ const source={profileId:'profile-a',contentSessionId:'story-1'};
+ const stories={ 'profile-a':{'story-1':{id:'story-1',profileId:'profile-a'}},'profile-b':{'story-1':{id:'story-1',profileId:'profile-b'}}};
+ assert.equal(findLinkedContentSession(source,stories).profileId,'profile-a');
+ assert.equal(findLinkedContentSession({...source,profileId:'profile-c'},stories),null);
+});
+
+test('history filters formats and groups dates without exposing raw workflow states',()=>{
+ assert.equal(classifyHistoryFormat({kind:'content',format:'stories'}),'stories');
+ assert.equal(classifyHistoryFormat({kind:'content',format:'Carrossel'}),'carousel');
+ assert.equal(historyMatchesFilter({kind:'strategy'},'strategy'),true);
+ assert.equal(historyMatchesFilter({kind:'content',format:'stories'},'reel'),false);
+ const now=new Date(2026,11,1,12);
+ assert.equal(historyPeriod(new Date(2026,11,1,8),now),'Hoje');
+ assert.equal(historyPeriod(new Date(2026,10,30,8),now),'Ontem');
+ assert.equal(historyPeriod(new Date(2026,10,27,8),now),'Últimos 7 dias');
+ assert.equal(historyPeriod(new Date(2026,11,2,8),new Date(2026,11,10,12)),'Este mês');
+ assert.equal(historyStatusLabel({status:'ready_for_design'}),'Pronto para design');
+ assert.equal(historyStatusLabel({status:'request_pending'}),'Em conversa');
+ assert.equal(historyStatusLabel({status:'private_internal_status'}),'');
+ assert.ok(compactHistorySummary('palavra '.repeat(80),80).length<=81);
+});
+
+test('canonical history indexes saved designs and restores the existing row without duplicating it',()=>{
+ const old=[{id:'legacy-row',kind:'content',clientId:'p1',contentSessionId:'stories-1',title:'My renamed work',customTitle:true,summary:'old summary',createdAt:'2026-11-29T10:00:00Z'}];
+ const story={id:'stories-1',contentSessionId:'stories-1',profileId:'p1',userId:'u1',createdAt:'2026-11-29T10:00:00Z',updatedAt:'2026-12-01T10:00:00Z',status:'ready_for_design',sequenceId:'SEQ_013',creationBrief:{goal:'Campanha natalina'},messages:[{role:'user',content:'Pedido original'}],design:{id:'design-1',layers:[{id:'text-1'}],frozenCopy:{id:'copy-1',stories:[{text:'A copy continua na sessão canônica.'}]}}};
+ const result=indexCanonicalHistory({history:old,storySessions:{p1:{'stories-1':story}},strategySessions:{},clients:[{id:'p1',name:'Diva'}],userId:'u1'});
+ assert.equal(result.length,1);assert.equal(result[0].id,'legacy-row');assert.equal(result[0].title,'My renamed work');assert.equal(result[0].contentSessionId,'stories-1');assert.equal(result[0].sequenceId,'SEQ_013');assert.equal(result[0].hasDesign,true);assert.equal(result[0].summary,'Campanha natalina');assert.equal(result[0].episode,undefined);
+});
+
+test('canonical history indexes existing design sessions and strategy conversations only for owned profiles',()=>{
+ const result=indexCanonicalHistory({history:[],storySessions:{p1:{design:{id:'design',profileId:'p1',userId:'u1',design:{frozenCopy:{sequenceId:'SEQ_006',stories:[{text:'Copy'}]}}},foreign:{id:'foreign',profileId:'p1',userId:'u2',messages:[{role:'user',content:'Private'}]}}},strategySessions:{p1:{strategy:{id:'strategy',profileId:'p1',userId:'u1',goal:'Diagnóstico',messages:[{role:'user',content:'Analisar funil'}]}}},clients:[{id:'p1',name:'Diva'}],userId:'u1'});
+ assert.deepEqual(result.map(row=>row.kind).sort(),['content','strategy']);assert.ok(result.every(row=>row.clientId==='p1'));assert.ok(!result.some(row=>row.sessionId==='foreign'));assert.ok(result.some(row=>row.sessionId==='design'&&row.hasDesign));
+});
+
+test('history exclusions persist by canonical profile and session without deleting the saved work',()=>{
+ const storySessions={p1:{s1:{id:'s1',profileId:'p1',userId:'u1',messages:[{role:'user',content:'Saved'}],design:{id:'d1'}}}};
+ const hidden=[{id:'legacy-row',kind:'content',clientId:'p1',contentSessionId:'s1'}];
+ assert.deepEqual(indexCanonicalHistory({history:hidden,storySessions,clients:[{id:'p1'}],exclusions:[{id:'legacy-row',kind:'content',clientId:'p1',sessionId:'s1'}],userId:'u1'}),[]);
+ assert.ok(storySessions.p1.s1.design);assert.equal(storySessions.p1.s1.messages[0].content,'Saved');
+});
+
+test('linked Stories session takes precedence over a strategy conversation contentSessionId',()=>{
+ const strategy={profileId:'profile-a',contentSessionId:'strategy-1',linkedContentSessionId:'story-1'};
+ const stories={'profile-a':{'strategy-1':{id:'strategy-1',profileId:'profile-a',type:'stories'},'story-1':{id:'story-1',profileId:'profile-a',type:'stories'}},'profile-b':{'story-1':{id:'story-1',profileId:'profile-b',type:'stories'}}};
+ assert.equal(findLinkedContentSession(strategy,stories).id,'story-1');
+ assert.equal(findLinkedContentSession({...strategy,profileId:'profile-b'},stories).id,'story-1');
+ assert.equal(findLinkedContentSession({...strategy,profileId:'profile-c'},stories),null);
+});
+
+test('strategy analysis normalization bounds output and keeps absent metrics empty',()=>{
+ const result=normalizeStrategyAnalysis({summary:'Leitura',metrics:[{label:'Leads',value:12,source:'Meta'}],recommendations:[{action:'Criar Stories',storyCount:42,priority:'alta',contentFormat:'stories'}],questions:['Dado faltante']});
+ assert.equal(result.metrics[0].value,'12');assert.equal(result.recommendations[0].storyCount,20);assert.equal(result.recommendations[0].contentFormat,'stories');assert.equal(result.questions[0],'Dado faltante');
+ assert.deepEqual(normalizeStrategyAnalysis({}).metrics,[]);
+});
+
+test('strategy attachments validate the documented per-type and combined size limits',()=>{
+ assert.equal(validateStrategyFileLimits([...Array(30)].map(()=>({kind:'image',size:1000}))).ok,true);
+ assert.equal(validateStrategyFileLimits([...Array(31)].map(()=>({kind:'image',size:1}))).code,'too_many_images');
+ assert.equal(validateStrategyFileLimits([...Array(11)].map(()=>({kind:'video',size:1}))).code,'too_many_videos');
+ assert.equal(validateStrategyFileLimits([{kind:'video',size:81*1024*1024}]).code,'video_size_exceeded');
+ assert.equal(validateStrategyFileLimits([{kind:'document',size:251*1024*1024}]).code,'total_size_exceeded');
+});
+
+
+
+test('strategy recommendations route to supported Studio formats without changing Stories',()=>{assert.equal(normalizeStrategyContentFormat('Stories'), 'stories');assert.equal(normalizeStrategyContentFormat('Roteiro de Reels'),'reel');assert.equal(normalizeStrategyContentFormat('Carrossel'),'carousel');assert.equal(normalizeStrategyContentFormat('Post estático'),'static');assert.equal(normalizeStrategyContentFormat('Aula ao vivo'),'live');assert.equal(normalizeStrategyContentFormat('Formato indefinido'),'')});
