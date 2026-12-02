@@ -33,6 +33,7 @@
         <p class="creation-hub-kicker" id="creation-types-kicker"></p>
         <h1 id="creation-types-title"></h1>
         <p class="creation-hub-intro" id="creation-types-intro"></p>
+        <button type="button" class="creation-direct-conversation" id="creationTypesDirectChat" hidden>Não sei por onde começar. Conversar com a Devil</button>
         <div class="creation-stage-grid creation-type-grid" id="creation-types-grid"></div>
       </div>`;
     conversation.before(hub);
@@ -86,13 +87,15 @@
       const title = hub.querySelector('#creation-types-title');
       const intro = hub.querySelector('#creation-types-intro');
       const grid = hub.querySelector('#creation-types-grid');
+      const directChat = hub.querySelector('#creationTypesDirectChat');
       const names = { stories: 'STORIES · SUA ESTRUTURA', carousel: 'CARROSSEL · SUA ESTRUTURA', reel: 'REELS · SEU FORMATO', static: 'POST ESTÁTICO · SUA ESTRUTURA' };
-      const questions = { stories: 'Que tipo de Stories você quer criar?', carousel: 'Que tipo de carrossel combina com sua ideia?', reel: 'Que tipo de roteiro você quer gravar?', static: 'Que formato de post faz sentido hoje?' };
+      const questions = { stories: 'Como você quer começar?', carousel: 'Que tipo de carrossel combina com sua ideia?', reel: 'Que tipo de roteiro você quer gravar?', static: 'Que formato de post faz sentido hoje?' };
       kicker.textContent = names[format] || 'ESTRUTURA DO CONTEÚDO';
       title.textContent = questions[format] || 'Escolha uma estrutura';
       intro.textContent = format === 'stories'
-        ? 'Escolha uma estrutura do seu método. Ela orienta o começo da conversa; a Devil ainda considera seu objetivo e seleciona a sequência adequada.'
+        ? 'Se já tiver uma preferência, escolha abaixo. Se não, conte sua ideia para a Devil e ela conduz o caminho.'
         : 'Escolha um ponto de partida. Você pode explicar a ideia com suas palavras quando a conversa abrir.';
+      if (directChat) directChat.hidden = format !== 'stories';
       grid.replaceChildren();
       source.forEach((option, index) => {
         const type = describeType(option);
@@ -141,6 +144,13 @@
     hub.addEventListener('click', event => {
       const formatCard = event.target.closest('[data-create-format]');
       if (formatCard) { openFormatChoice(formatCard.dataset.createFormat); return; }
+      if (event.target.closest('#creationTypesDirectChat')) {
+        const feedFormat = document.querySelector('#feedFormat');
+        if (feedFormat) feedFormat.value = '';
+        window.devilCreationHub.openStoriesChat();
+        if (feedFormat) feedFormat.value = '';
+        return;
+      }
       const back = event.target.closest('[data-creation-back]');
       if (back) { show(back.dataset.creationBack); return; }
       const typeCard = event.target.closest('[data-creation-type]');
@@ -186,4 +196,5 @@
   let attempts = 0;
   const timer = setInterval(() => { if (mount() || ++attempts >= 200) clearInterval(timer); }, 50);
 })();
+
 
