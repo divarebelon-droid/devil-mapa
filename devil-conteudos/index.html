@@ -533,6 +533,23 @@ html[data-theme="dark"] .studio-hero h2 em{color:#c14d66!important}
 html[data-theme="dark"] .studio-hero h2{color:#fff8f6!important}
 html[data-theme="dark"] .field,html[data-theme="dark"] .field label,html[data-theme="dark"] .story-edit label{color:#e2d5d4!important}
 html[data-theme="light"] .field,html[data-theme="light"] .field label,html[data-theme="light"] .story-edit label{color:#4b4b46!important}
+html[data-theme] body{font-size:15px}
+html[data-theme] .field,html[data-theme] .field label,html[data-theme] .story-edit label,html[data-theme] .stage-label{font-size:14px!important;line-height:1.5}
+html[data-theme] .field input,html[data-theme] .field select,html[data-theme] .field textarea,html[data-theme] .story-edit input,html[data-theme] .story-edit select,html[data-theme] .story-edit textarea,html[data-theme] .control,html[data-theme] [contenteditable="true"]{font-size:15px!important;line-height:1.5}
+html[data-theme] input::placeholder,html[data-theme] textarea::placeholder{font-size:14px!important}
+html[data-theme] .view .micro,html[data-theme] .view .help,html[data-theme] .view .hint,html[data-theme] .view .privacy,html[data-theme] .view .form-help,html[data-theme] .main .micro,html[data-theme] .main .help,html[data-theme] .main .hint{font-size:13px!important;line-height:1.55!important}
+@media(min-width:681px){html[data-theme] .sidebar .nav button,html[data-theme] .nav-group button{font-size:15px!important;line-height:1.45;min-height:46px}.sidebar .nav-group-title{font-size:12px!important}}
+@media(max-width:680px){html[data-theme] .sidebar .nav button,html[data-theme] .nav-group button{font-size:14px!important;line-height:1.4;min-height:42px}}
+html[data-theme] .devil-chat-composer .chat-tool-button{display:grid;place-items:center;width:40px;height:40px;min-width:40px;padding:0;border:1px solid var(--line);border-radius:11px;background:var(--panel2);color:var(--ink)}
+html[data-theme] .devil-chat-composer .chat-tool-button svg,html[data-theme] .devil-chat-composer .devil-chat-send svg{display:block;width:20px;height:20px;max-width:none;fill:none!important;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+html[data-theme] .devil-chat-composer .devil-chat-send{display:grid;place-items:center;width:42px;height:42px;min-width:42px;padding:0;border:1px solid var(--accent);border-radius:12px;background:var(--accent);color:#fff}
+html[data-theme="light"] .devil-chat-composer .chat-tool-button{color:#393a36;border-color:#c5c4c1;background:#f3f2f0}
+html[data-theme="dark"] .devil-chat-composer .chat-tool-button{color:#f4eeee;border-color:#65595a;background:#302b2c}
+html[data-theme="light"] .devil-chat-composer textarea{color:#242421;border-color:#c5c4c1;background:#fff}
+html[data-theme="dark"] .devil-chat-composer textarea{color:#fff8f6;border-color:#65595a;background:#292526}@supports selector(.x:has(.y)){
+#view-studio .devil-chat.stories-conversation-mode:has([data-design-editor]) .devil-chat-composer{position:sticky;left:auto;right:auto;bottom:0;width:min(920px,100%);margin:14px auto 0;box-shadow:0 4px 16px #00000018}
+#view-studio .devil-chat.stories-conversation-mode:has([data-design-editor]) #storiesChatLog{padding-bottom:20px}
+}
 html[data-theme="dark"] input:not([type="color"]),html[data-theme="dark"] select,html[data-theme="dark"] textarea,html[data-theme="dark"] [contenteditable="true"]{color:#fff8f6!important}
 
 #storyList.design-pending .story-visual{display:none!important}.design-reference-compare{display:grid;grid-template-columns:minmax(160px,1fr) minmax(180px,1fr);gap:16px;align-items:start;margin-top:14px}.design-reference-compare figure{margin:0}.design-reference-compare img{display:block;max-width:100%;max-height:420px;object-fit:contain;background:#181818;border-radius:8px;margin-top:6px}.design-reference-compare figcaption{font-weight:700}@media(max-width:700px){.design-reference-compare{grid-template-columns:1fr}}#storyList.design-pending .story-card{grid-template-columns:1fr!important}.design-reference-gate{border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0;background:var(--panel2)}
