@@ -1,13 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay,resolveStoryOverlayStops} from './stories-design.mjs';
+import {STUDIO_NETWORKS,STUDIO_FORMAT_AVAILABILITY,isStudioFormatAvailable} from './studio-navigation.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage,createStoryHistoryBaseSession} from './stories-copy.js';
 import {findEncodingProblems} from './encoding-check.mjs';
 import {rankRelevantKnowledge,selectProfileKnowledge,mergeConversationLocalState,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,findLinkedContentSession,normalizeStrategyAnalysis,normalizeStrategyContentFormat,validateStrategyFileLimits,splitKnowledgeChunks,prepareKnowledgeSyncItems,collectStrategyUsageRows} from './strategy-intelligence.mjs';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs';
 
 const strategyBackendSource=new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url);
+test('studio navigation exposes all networks and enables only Instagram Stories',()=>{
+ assert.deepEqual(STUDIO_NETWORKS.map(item=>item.id),['instagram','tiktok','youtube','linkedin']);
+ assert.deepEqual(STUDIO_NETWORKS.map(item=>item.formats.length),[5,3,4,4]);
+ assert.equal(isStudioFormatAvailable('instagram','stories'),true);
+ assert.equal(Object.values(STUDIO_FORMAT_AVAILABILITY).flatMap(formats=>Object.values(formats)).filter(Boolean).length,1);
+ assert.equal(isStudioFormatAvailable('instagram','carousel'),false);
+ assert.equal(isStudioFormatAvailable('tiktok','videos'),false);
+ assert.equal(isStudioFormatAvailable('youtube','shorts'),false);
+ assert.equal(isStudioFormatAvailable('linkedin','articles'),false);
+});
+test('Stories preview and PNG share the same background-overlay stops',()=>{
+ const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-10,`${actual} should be close to ${expected}`);
+ close(resolveStoryOverlayStops(undefined).top,.112);close(resolveStoryOverlayStops(undefined).bottom,.32);
+ close(resolveStoryOverlayStops(.5).top,.175);close(resolveStoryOverlayStops(.5).bottom,.5);
+ assert.deepEqual(resolveStoryOverlayStops(0),{top:0,bottom:0});
+ close(resolveStoryOverlayStops(1).top,.2625);close(resolveStoryOverlayStops(1).bottom,.75);
+});
 test('strategy backend keeps owner-only material analysis and allows only profile-bound strategy routes',{skip:!existsSync(strategyBackendSource)},()=>{
  const source=readFileSync(strategyBackendSource,'utf8');
  assert.match(source,/request\.action==='analyzeMaterial'[\s\S]{0,100}analysisRequestOnce_\(request,analyzeMaterial_\)/);

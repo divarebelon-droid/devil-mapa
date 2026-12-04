@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 26814)
+Total output lines: 936
+
 const DESIGN_VERSION = 1;
 const STORY_W = 1080;
 const STORY_H = 1920;
@@ -79,6 +82,11 @@ export function resolveCanvasStoryFont(preset, profileFont, fonts) {
   const desired=resolveStoryFont(preset,profileFont);
   if(preset&&preset!=='profile')return desired;
   return fonts&&!fonts.check(`500 14px "${desired.replace(/"/g,'')}"`)?'Arial':desired;
+}
+
+export function resolveStoryOverlayStops(value) {
+  const opacity = Math.max(0, Math.min(0.75, Number(value ?? 0.32) || 0));
+  return { top: opacity * 0.35, bottom: opacity };
 }
 
 export function canvasFontSpec(weight, size, family) {
@@ -561,174 +569,7 @@ export function mountStoriesDesign({api, app, save}) {
         const review=out.review;reference.layoutAnalysis={version:1,summary:String(review.summary||''),legibility:String(review.legibility||''),hierarchy:String(review.hierarchy||''),contrast:String(review.contrast||''),objectiveFit:String(review.objectiveFit||''),actions:Array.isArray(review.actions)?review.actions.map(String):[],analyzedAt:new Date().toISOString()};reference.analysisRequestId='';
         reference.description=[reference.layoutAnalysis.summary,reference.layoutAnalysis.legibility,reference.layoutAnalysis.hierarchy,reference.layoutAnalysis.contrast,...reference.layoutAnalysis.actions].filter(Boolean).join(' ');reference.analysisStatus='ready';if(out.usage)reference.analysisUsage={model:out.model||'',inputTokens:Number(out.usage.input_tokens||0),outputTokens:Number(out.usage.output_tokens||0),totalTokens:Number(out.usage.total_tokens||0)};save();await api.syncNow();return reference.layoutAnalysis;
       } catch(error) {reference.analysisStatus='error';reference.analysisError=String(error.message||'Visual analysis failed').slice(0,180);save();throw error;}
-    })().finally(()=>referenceAnalysisTasks.delete(reference.id));referenceAnalysisTasks.set(reference.id,task);return task;
-  }
-
-  function record(session, label) {
-    const design = session.design;
-    design.undoStack = Array.isArray(design.undoStack) ? design.undoStack : [];
-    design.redoStack = [];
-    design.undoStack.push({label, stories: structuredClone(design.stories), direction: structuredClone(design.direction)});
-    if (design.undoStack.length > 60) design.undoStack.shift();
-    design.versions = Array.isArray(design.versions) ? design.versions : [];
-    design.versions.push({id: api.uid(), label, at: new Date().toISOString(), stories: structuredClone(design.stories),direction:structuredClone(design.direction)});
-    if (design.versions.length > 60) design.versions.shift();
-    persist(session);
-  }
-
-  function restore(session, from, to) {
-    const source = from.pop(); if (!source) return false;
-    to.push({label: source.label, stories: structuredClone(session.design.stories), direction: structuredClone(session.design.direction)});
-    session.design.stories = structuredClone(source.stories); session.design.direction = structuredClone(source.direction);
-    persist(session); renderEditor(session); return true;
-  }
-
-  function referenceTiles(session, host) {
-    const items = refs(session);
-    host.className = 'devil-design-gallery';
-    if (!items.length) {
-      host.innerHTML = '<p class="devil-design-empty">Ainda não há referências visuais de Stories cadastradas para este perfil. Você pode seguir com a direção visual da marca.</p>';
-      return;
-    }
-    const track = document.createElement('div'); track.className = 'devil-design-gallery-track';
-    for (const [index, item] of items.entries()) {
-      if (!item.styleNumber) item.styleNumber = index + 1;
-      const card = document.createElement('button'); card.type = 'button'; card.className = 'devil-design-style' + (item.id === session.design.selectedReferenceId ? ' is-selected' : ''); card.dataset.designStyle = item.id;
-      const thumb = document.createElement('img'); thumb.alt = ''; thumb.loading = 'lazy'; thumb.className = 'devil-design-style-thumb';
-      const title = document.createElement('span'); title.textContent = 'Estilo ' + String(item.styleNumber).padStart(2, '0') + (item.customName ? ' — ' + item.customName : (item.name ? ' — ' + item.name : ''));
-      card.append(thumb, title); card.onclick = async () => { const active=state().storySessions?.[session.profileId]?.[session.id]||session; active.design.selectedReferenceId=item.id; persist(active); renderBrief(active,host.closest('.stories-design-brief')); try{await api.syncNow?.();}catch(error){console.warn('DEVIL Stories style selection sync failed',{contentSessionId:session.id,error:String(error.message||'sync_failed').slice(0,120)});} const latest=state().storySessions?.[session.profileId]?.[session.id]||active;if(latest.design.selectedReferenceId!==item.id){latest.design.selectedReferenceId=item.id;persist(latest);try{await api.syncNow?.();}catch(error){console.warn('DEVIL Stories style selection reconcile failed',{contentSessionId:session.id,error:String(error.message||'sync_failed').slice(0,120)});}}renderBrief(latest,host.closest('.stories-design-brief')); };
-      track.append(card); api.getFileUrl(item.assetId).then(url => { if (url && thumb.isConnected) thumb.src = url; }).catch(() => {});
-    }
-    host.replaceChildren(track);
-    const action = document.createElement('div'); action.className = 'devil-design-gallery-actions';
-    const selected = document.createElement('span'); selected.className = 'micro'; selected.textContent = session.design.selectedReferenceId ? 'Estilo escolhido. Você pode complementar no campo de mensagem.' : 'Escolha um estilo ou deixe a Devil selecionar.';
-    action.append(selected); host.append(action);
-  }
-
-  function renderBrief(session, card) {
-    if (!card) return;
-    card.replaceChildren(); card.className = 'stories-design-brief';
-    const note = document.createElement('p'); note.textContent = 'A copy est\u00e1 congelada e ser\u00e1 aplicada ao design sem reescrita. Escolha uma refer\u00eancia visual abaixo ou deixe a Devil seguir a identidade do seu perfil. Voc\u00ea tamb\u00e9m pode explicar quais fotos e prefer\u00eancias quer usar.';
-    const gallery = document.createElement('div'); referenceTiles(session, gallery);
-    const questions=document.createElement('p');questions.className='devil-design-briefing-questions';questions.textContent='Me conte de uma vez: quais fotos prefere (ou se posso escolher), o que quer destacar ou evitar e se tem preferência de posição ou composição. Se quiser, escreva “escolhe tudo pra mim”.';
-    card.append(note, questions, gallery);
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'button primary tiny'; button.textContent = 'Montar meus Stories';
-    button.onclick = () => {const input=document.querySelector('#devilConversation');if(!input||typeof window.__devilStoriesSend!=='function')return;input.value='Pode montar meus Stories com as escolhas acima.';input.dispatchEvent(new Event('input',{bubbles:true}));window.__devilStoriesSend();}; card.append(button);
-  }
-
-  function buildEditorCard(session) {
-    const card = document.createElement('section'); card.className = 'devil-design-editor';
-    const d = session.design;
-    d.stories = Array.isArray(d.stories) ? d.stories : [];
-    d.undoStack = Array.isArray(d.undoStack) ? d.undoStack : [];
-    d.redoStack = Array.isArray(d.redoStack) ? d.redoStack : [];
-    d.versions = Array.isArray(d.versions) ? d.versions : [];
-    d.usage = Array.isArray(d.usage) ? d.usage : [];
-    const story = d.stories[d.activeStory] || d.stories[0];
-    const top = document.createElement('header'); top.className = 'devil-design-toolbar';
-    const title = document.createElement('strong'); title.textContent = 'Design dos Stories';
-    const undo = document.createElement('button'); undo.type = 'button'; undo.className = 'button tiny'; undo.dataset.designUndo = 'true'; undo.textContent = 'Desfazer'; undo.disabled = !d.undoStack.length; undo.onclick = () => restore(session, d.undoStack, d.redoStack);
-    const redo = document.createElement('button'); redo.type = 'button'; redo.className = 'button tiny'; redo.dataset.designRedo = 'true'; redo.textContent = 'Refazer'; redo.disabled = !d.redoStack.length; redo.onclick = () => restore(session, d.redoStack, d.undoStack);
-    const zip = document.createElement('button'); zip.type = 'button'; zip.className = 'button primary tiny'; zip.textContent = 'Baixar sequência'; zip.onclick = () => exportSequence(session).then(()=>{if(d.fontWarning)showStatus(card,'A fonte “'+d.fontWarning+'” não está disponível neste navegador; os arquivos foram exportados com uma substituta legível.')}).catch(() => showStatus(card, 'Não consegui preparar o arquivo. O design continua salvo.'));
-    const finish=document.createElement('button');finish.type='button';finish.className='button tiny';finish.textContent=session.status==='completed'?'Design finalizado':'Finalizar design';finish.disabled=session.status==='completed';finish.onclick=async()=>{session.status='completed';d.status='completed';session.designCompletedAt=new Date().toISOString();persist(session);await api.syncNow();renderEditor(session);};
-    top.append(title, undo, redo, zip, finish); card.append(top);
-    const versionRow=document.createElement('div');versionRow.className='devil-design-version';const version=document.createElement('select');version.setAttribute('aria-label','Versões salvas');version.add(new Option('Versões salvas',''));(d.versions||[]).forEach((item,index)=>version.add(new Option((index+1)+'. '+repairLegacyEncodingForDisplay(item.label)+' · '+new Date(item.at).toLocaleString('pt-BR'),item.id)));const restoreVersion=document.createElement('button');restoreVersion.type='button';restoreVersion.className='button tiny';restoreVersion.textContent='Restaurar versão';restoreVersion.disabled=true;version.onchange=()=>{restoreVersion.disabled=!version.value};restoreVersion.onclick=()=>{const item=d.versions.find(entry=>entry.id===version.value);if(!item)return;const current={stories:structuredClone(d.stories),direction:structuredClone(d.direction)};d.undoStack.push({label:'Antes de restaurar versão',...current});d.redoStack=[];d.stories=structuredClone(item.stories);d.direction=structuredClone(item.direction);persist(session);renderEditor(session);};versionRow.append(version,restoreVersion);card.append(versionRow);
-    if(d.status==='generating'||d.status==='error'){const progress=document.createElement('p');progress.className='devil-design-progress';progress.setAttribute('aria-live','polite');progress.textContent=d.status==='generating'?'A Devil está organizando a direção visual e montando seus Stories…':'A etapa visual teve uma falha. Seu progresso continua salvo; use “Tentar novamente” na conversa.';card.append(progress);if(d.status==='generating')return card;}
-    if (!story) return card;
-    const nav = document.createElement('div'); nav.className = 'devil-design-story-nav';
-    d.stories.forEach((part, index) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'button tiny' + (index === d.activeStory ? ' is-active' : ''); b.textContent = 'Story ' + (index + 1); b.onclick = () => { d.activeStory = index; persist(session); renderEditor(session); }; nav.append(b); });
-    card.append(nav);
-    const workspace = document.createElement('div'); workspace.className = 'devil-design-workspace';
-    const stage = document.createElement('div'); stage.className = 'devil-design-stage'; stage.dataset.storyIndex = String(d.activeStory); stage.style.backgroundColor = story.background || '#292724'; stage.style.setProperty('--story-overlay', String(story.overlay ?? .32));
-    const photo = editorAssets(session).find(item => item.id === story.photoAssetId);
-    if (photo) api.getFileUrl(photo.id).then(url => { if (!url||!stage.isConnected)return;stage.style.setProperty('--story-photo', 'url("' + url.replace(/"/g, '%22') + '")');const image=new Image();image.onload=()=>{if(!stage.isConnected)return;const rect=stage.getBoundingClientRect(),scale=Math.max(rect.width/image.naturalWidth,rect.height/image.naturalHeight)*(story.photoScale||1);stage.style.backgroundPosition='center, '+(story.photoX??50)+'% '+(story.photoY??50)+'%';stage.style.backgroundSize='cover, '+Math.round(image.naturalWidth*scale)+'px '+Math.round(image.naturalHeight*scale)+'px';};image.src=url; }).catch(() => {});
-    for (const layer of story.layers) {
-      const item = document.createElement('div'); item.className = 'devil-design-layer' + (d.activeLayer === layer.id ? ' is-selected' : ''); item.dataset.layerId = layer.id; item.dataset.bg=layer.backgroundMode||'none'; item.style.setProperty('--layer-padding',(Number(layer.boxPadding||0)/10)+'cqw');
-      item.contentEditable = 'true'; item.spellcheck = false; item.textContent = repairLegacyEncodingForDisplay(layer.text);
-      Object.assign(item.style, {left: layer.x + '%', top: layer.y + '%', width: layer.width + '%', color: layer.color, backgroundColor:layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'?resolveTextBandColor(layer.backgroundColor||'#241a33',layer.backgroundMode):'', fontSize: (layer.fontSize / 10) + 'cqw', fontWeight: String(resolveStoryWeight(layer)), lineHeight:String(resolveStoryLineHeight(layer)), letterSpacing:resolveStoryLetterSpacing(layer)+'em', textAlign: layer.align,fontFamily:resolveStoryFont(layer.fontPreset,client()?.branding?.fontFamily||'inherit'),padding:layer.backgroundMode==='solid'||layer.backgroundMode==='translucent'?`${Number(layer.boxPadding||8)/10}cqw`:layer.backgroundMode==='adaptive'?'0':'3px 5px',zIndex:'2'});
-      applyHighlights(item,layer);
-      item.onclick = () => { d.activeLayer = layer.id; renderEditor(session); };
-      item.onblur = () => {
-        const editedText = item.innerText.replace(/\r\n/g, '\n');
-        if (editedText !== repairLegacyEncodingForDisplay(layer.text)) {
-          record(session, 'Texto visual editado');
-          layer.text = editedText;
-          applyHighlights(item, layer);
-          persist(session);
-          const undoButton = card.querySelector('[data-design-undo]');
-          const redoButton = card.querySelector('[data-design-redo]');
-          if (undoButton) undoButton.disabled = false;
-          if (redoButton) redoButton.disabled = true;
-        }
-      };
-      stage.append(item);
-      const move = document.createElement('button');
-      move.type = 'button'; move.className = 'devil-design-layer-move'; move.textContent = '⠿';
-      move.title = 'Mover este bloco de texto'; move.setAttribute('aria-label', 'Mover ' + (layer.id === 'headline' ? 'título' : 'texto'));
-      move.hidden = d.activeLayer !== layer.id;
-      const placeMoveHandle = () => { move.style.left = clamp(layer.x + layer.width / 2, 3, 97, layer.x) + '%'; move.style.top = clamp(layer.y - 4, 2, 96, layer.y) + '%'; };
-      placeMoveHandle();
-      let drag = null;
-      move.onpointerdown = event => { event.preventDefault(); event.stopPropagation(); d.activeLayer = layer.id; drag = {x:event.clientX,y:event.clientY,left:layer.x,top:layer.y,recorded:false}; move.setPointerCapture(event.pointerId); };
-      move.onpointermove = event => {
-        if (!drag) return;
-        const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-        if(!drag.recorded&&Math.hypot(dx,dy)>2){record(session,'Posição do texto alterada');drag.recorded=true;}
-        if(!drag.recorded)return;
-        const rect=stage.getBoundingClientRect();layer.x=clamp(drag.left+dx*100/rect.width,5,95,drag.left);layer.y=clamp(drag.top+dy*100/rect.height,8,90,drag.top);
-        item.style.left=layer.x+'%';item.style.top=layer.y+'%';placeMoveHandle();
-      };
-      const finishDrag = () => {if(!drag)return;const changed=drag.recorded;drag=null;if(changed){persist(session);renderEditor(session);}};
-      move.onpointerup=finishDrag;move.onpointercancel=finishDrag;
-      stage.append(move);
-    }
-    for(const overlay of (story.overlays||[])){
-      const asset=editorAssets(session).find(item=>String(item.id)===String(overlay.assetId));if(!asset)continue;
-      const img=document.createElement('img');img.className='devil-design-overlay-image';img.alt=asset.name||overlay.name||'Imagem sobreposta';img.draggable=false;img.dataset.overlayId=overlay.id;
-      Object.assign(img.style,{left:(overlay.x??50)+'%',top:(overlay.y??50)+'%',width:(overlay.width??34)+'%',borderRadius:(overlay.borderRadius??3)+'%',border:(Number(overlay.borderWidth||0)?`${overlay.borderWidth}px solid ${overlay.borderColor||'#fff'}`:'none'),boxShadow:overlay.shadow?'0 8px 24px rgba(0,0,0,.28)':'none'});
-      img.onclick=()=>{d.activeOverlay=overlay.id;renderEditor(session)};
-      api.getFileUrl(asset.id).then(url=>{if(url&&img.isConnected)img.src=url}).catch(()=>{});stage.append(img);
-      if(d.activeOverlay===overlay.id){const move=document.createElement('button');move.type='button';move.className='devil-design-layer-move devil-design-overlay-move';move.textContent='?';move.setAttribute('aria-label','Mover imagem sobreposta');move.style.left=(overlay.x??50)+'%';move.style.top=(overlay.y??50)+'%';let drag=null;move.onpointerdown=e=>{e.preventDefault();record(session,'Imagem extra reposicionada');drag={x:e.clientX,y:e.clientY,left:overlay.x??50,top:overlay.y??50};move.setPointerCapture(e.pointerId)};move.onpointermove=e=>{if(!drag)return;const rect=stage.getBoundingClientRect();overlay.x=clamp(drag.left+(e.clientX-drag.x)*100/rect.width,5,95,drag.left);overlay.y=clamp(drag.top+(e.clientY-drag.y)*100/rect.height,5,95,drag.top);img.style.left=overlay.x+'%';img.style.top=overlay.y+'%';move.style.left=overlay.x+'%';move.style.top=overlay.y+'%'};move.onpointerup=()=>{if(!drag)return;drag=null;persist(session);renderEditor(session)};stage.append(move)}
-    }
-    const safe = document.createElement('div'); safe.className = 'devil-design-safe-note'; safe.textContent = 'Área livre para adicionar a figurinha nativa do Instagram'; stage.append(safe);
-    const download = document.createElement('button'); download.type='button'; download.className='button tiny devil-design-single'; download.textContent='Baixar este Story'; download.onclick=()=>exportOne(session,story).then(()=>{if(d.fontWarning)showStatus(card,'A fonte “'+d.fontWarning+'” não está disponível neste navegador; o PNG foi exportado com uma substituta legível.')}).catch(()=>showStatus(card,'Não consegui exportar este Story. O design continua salvo.'));
-    workspace.append(stage);
-    const controls = document.createElement('div'); controls.className='devil-design-controls';
-    const active = story.layers.find(layer=>layer.id===d.activeLayer) || story.layers.at(-1);
-    const layerActions=document.createElement('div');layerActions.className='devil-design-layer-actions';
-    const layerSelect=document.createElement('select');layerSelect.setAttribute('aria-label','Bloco de texto selecionado');story.layers.forEach((layer,index)=>layerSelect.add(new Option(`Bloco ${index+1} · ${repairLegacyEncodingForDisplay(String(layer.text||'')).slice(0,28)}`,layer.id)));layerSelect.value=active.id;layerSelect.onchange=()=>{d.activeLayer=layerSelect.value;renderEditor(session)};
-    const layerButton=(label,action,disabled=false)=>{const button=document.createElement('button');button.type='button';button.className='button tiny';button.textContent=label;button.disabled=disabled;button.onclick=action;return button};
-    layerActions.append(layerSelect,layerButton('Adicionar bloco',()=>mutate(session,'Bloco de texto adicionado',()=>{const layer=makeTextLayer('Novo texto',api.uid(),client()?.branding,suggestTextLayerY(story.layers));story.layers.push(layer);d.activeLayer=layer.id})),layerButton('Duplicar bloco',()=>mutate(session,'Bloco de texto duplicado',()=>{const next=structuredClone(active);next.id=api.uid();next.y=Math.min(88,Number(active.y)+12);story.layers.push(next);d.activeLayer=next.id})),layerButton('Dividir texto',()=>{const candidate=structuredClone(active),second=splitTextLayer(candidate,api.uid);if(!second){showStatus(card,'Esse texto é curto demais para dividir automaticamente. Adicione um bloco para escrever o complemento.');return}positionSplitTextLayers(story.layers,candidate,second);mutate(session,'Texto dividido em blocos',()=>{active.text=candidate.text;active.y=candidate.y;const index=story.layers.indexOf(active);story.layers.splice(index+1,0,second);d.activeLayer=second.id})},String(active.text||'').trim().length<12),layerButton('Remover bloco',()=>mutate(session,'Bloco de texto removido',()=>{if(story.layers.length>1){story.layers=story.layers.filter(layer=>layer.id!==active.id);d.activeLayer=story.layers.at(-1).id}}),story.layers.length<2));controls.append(layerActions);
-    const globalControls=document.createElement('div');globalControls.className='devil-design-global-controls';
-    const globalFont=document.createElement('select');globalFont.setAttribute('aria-label','Fonte para todos os Stories');for(const [key,value] of Object.entries(STORY_FONT_PRESETS))globalFont.add(new Option(value.label,key));globalFont.value=d.globalFontPreset||'profile';
-    const applyFont=layerButton('Aplicar a todos',()=>mutate(session,'Fonte aplicada a todos os Stories',()=>{d.globalFontPreset=globalFont.value;applyStoryFontPreset(d.stories,globalFont.value)}));
-    const globalBg=document.createElement('select');globalBg.setAttribute('aria-label','Fundo do texto para todos');[['none','Sem fundo'],['solid','Faixa sólida'],['translucent','Faixa translúcida'],['adaptive','Faixa adaptativa por linha']].forEach(([value,label])=>globalBg.add(new Option(label,value)));
-    const globalBgColor=document.createElement('input');globalBgColor.type='color';globalBgColor.setAttribute('aria-label','Cor do fundo global');globalBgColor.value=active.backgroundColor||client()?.branding?.secondary||'#241a33';
-    const applyBg=layerButton('Aplicar fundo a todos',()=>mutate(session,'Fundo aplicado a todos os Stories',()=>{applyTextBackground(d.stories,{mode:globalBg.value,color:globalBgColor.value});if(globalBg.value!=='none')for(const part of d.stories)for(const layer of part.layers||[])if(contrastRatio(globalBgColor.value,layer.color)<4.5)layer.color=readableTextColor(globalBgColor.value)}));
-    const fontLabel=document.createElement('span');fontLabel.className='devil-design-control-label';fontLabel.textContent='Fonte global';const bandLabel=document.createElement('span');bandLabel.className='devil-design-control-label';bandLabel.textContent='Fundo global';
-    globalControls.append(fontLabel,globalFont,applyFont,bandLabel,globalBg,globalBgColor,applyBg);controls.append(globalControls);
-    controls.append(field('Texto visual', 'textarea', active.text, value => mutate(session,'Texto visual editado',()=>active.text=value)));
-    controls.append(field('Fonte deste bloco','select',active.fontPreset||'profile',value=>mutate(session,'Fonte do bloco alterada',()=>active.fontPreset=value),Object.keys(STORY_FONT_PRESETS),Object.values(STORY_FONT_PRESETS).map(item=>item.label)));
-    controls.append(field('Fundo deste bloco','select',active.backgroundMode||'none',value=>mutate(session,'Fundo do texto alterado',()=>{active.backgroundMode=value;active.backgroundColor=value==='none'?'':(active.backgroundColor||client()?.branding?.secondary||'#241a33');active.boxPadding=value==='none'?0:(value==='adaptive'?8:12)}),['none','solid','translucent','adaptive'],['Sem fundo','Faixa sólida','Faixa translúcida','Faixa adaptativa por linha']));
-    controls.append(field('Cor do fundo do texto','color',active.backgroundColor||client()?.branding?.secondary||'#241a33',value=>mutate(session,'Cor do fundo do texto alterada',()=>{active.backgroundColor=value;if(active.backgroundMode==='none')active.backgroundMode='solid';if(contrastRatio(value,active.color)<4.5)active.color=readableTextColor(value)})));
-    controls.append(range('Tamanho da fonte',28,112,active.fontSize,value=>mutate(session,'Tamanho da fonte alterado',()=>active.fontSize=value)));
-    controls.append(range('Posição horizontal',5,95,active.x,value=>mutate(session,'Posição horizontal alterada',()=>active.x=value)));
-    controls.append(range('Posição vertical',8,90,active.y,value=>mutate(session,'Posição vertical alterada',()=>active.y=value)));
-    controls.append(field('Cor do texto','color',active.color,value=>mutate(session,'Cor do texto alterada',()=>active.color=value)));
-    controls.append(field('Palavras em destaque (separe por vírgula)','text',(active.highlights||[]).map(item=>item.text).join(', '),value=>mutate(session,'Palavras destacadas alteradas',()=>{const brandColor=client()?.branding?.primary||client()?.branding?.colors?.primary||'#d6c29b',old=new Map((active.highlights||[]).map(item=>[String(item.text).toLowerCase(),item]));active.highlights=value.split(',').map(item=>item.trim()).filter(Boolean).map(text=>({...old.get(text.toLowerCase()),text,color:old.get(text.toLowerCase())?.color||brandColor,weight:old.get(text.toLowerCase())?.weight||700}))})));
-    controls.append(field('Alinhamento','select',active.align,value=>mutate(session,'Alinhamento alterado',()=>active.align=value),['left','center','right']));
-    controls.append(range('Largura do bloco',30,92,active.width,value=>mutate(session,'Largura do bloco alterada',()=>active.width=value)));
-    controls.append(field('Cor do fundo','color',story.background,value=>mutate(session,'Cor do fundo alterada',()=>story.background=value)));
-    controls.append(field('Peso da fonte','select',String(active.weight),value=>mutate(session,'Peso da fonte alterado',()=>active.weight=Number(value)),['400','500','600','700','800'],['Regular','Médio','Semibold','Negrito','Extra negrito']));
-    const photoControl=photoPicker(session,story.photoAssetId||'',asset=>mutate(session,'Fotografia alterada',()=>story.photoAssetId=asset.id),'Trocar fotografia deste Story');controls.append(photoControl);
-    const overlayActions=document.createElement('div');overlayActions.className='devil-design-overlay-actions';
-    const overlaySelect=document.createElement('select');overlaySelect.setAttribute('aria-label','Imagem sobreposta selecionada');overlaySelect.add(new Option('Selecionar imagem sobreposta',''));(story.overlays||[]).forEach((item,index)=>overlaySelect.add(new Option(`${index+1}. ${item.name||'Imagem'}`,item.id)));overlaySelect.value=d.activeOverlay||'';overlaySelect.onchange=()=>{d.activeOverlay=overlaySelect.value;renderEditor(session)};
-    const addOverlay=layerButton('Adicionar imagem',()=>{fileInput.click()});
-    const fileInput=document.createElement('input');fileInput.type='file';fileInput.accept='image/png,image/jpeg,image/webp,image/gif';fileInput.hidden=true;fileInput.onchange=async()=>{const file=fileInput.files?.[0];if(!file)return;try{const asset=await uploadDesignImage(session,file);mutate(session,activeOverlay?'Imagem sobreposta trocada':'Imagem sobreposta adicionada',()=>{story.overlays=Array.isArray(story.overlays)?story.overlays:[];if(activeOverlay)activeOverlay.assetId=asset.id;else{const overlay=createOverlayImage(asset,api.uid);story.overlays.push(overlay);d.activeOverlay=overlay.id}})}catch(error){showStatus(card,error.message||'Não consegui adicionar essa imagem.')}finally{fileInput.value=''}};
-    const profileOverlay=layerButton('Escolher da galeria',()=>{const picker=controls.querySelector('.devil-design-overlay-picker');if(picker){picker.open=!picker.open;session.design.overlayPickerOpen=picker.open;picker.scrollIntoView({block:'nearest'});}});
-    overlayActions.append(overlaySelect,addOverlay,profileOverlay,fileInput);controls.append(overlayActions);
-    const activeOverlay=(story.overlays||[]).find(item=>item.id===d.activeOverlay);
-    if(activeOverlay){controls.append(range('Largura da imagem extra',10,85,activeOverlay.width,value=>mutate(session,'Tamanho da imagem extra alterado',()=>activeOverlay.width=value)));controls.append(range('Posição horizontal da imagem extra',5,95,activeOverlay.x,value=>mutate(session,'Posição da imagem extra alterada',()=>activeOverlay.x=value)));controls.append(range('Posição vertical da imagem extra',5,95,activeOverlay.y,value=>mutate(session,'Posição da imagem extra alterada',()=>activeOverlay.y=value)));controls.append(range('Arredondamento da imagem',0,20,activeOverlay.borderRadius,value=>mutate(session,'Borda da imagem extra alterada',()=>activeOverlay.borderRadius=value)));controls.append(field('Cor da borda','color',activeOverlay.borderColor||'#ffffff',value=>mutate(session,'Cor da borda alterada',()=>{activeOverlay.borderColor=value;activeOverlay.borderWidth=2})));controls.append(layerButton(activeOverlay.shadow?'Remover sombra':'Adicionar sombra',()=>mutate(session,'Sombra da imagem alterada',()=>activeOverlay.shadow=!activeOverlay.shadow)));controls.append(layerButton('Trocar imagem extra',()=>{const picker=controls.querySelector('.devil-design-overlay-picker');if(picker)picker.open=!picker.open}));controls.append(layerButton('Remover imagem extra',()=>mutate(session,'Imagem extra removida',()=>{story.overlays=story.overlays.filter(item=>item.id!==activeOverlay.id);d.activeOverlay=''})));}
+    })().finally(()=>referenceAnalysisTasks.delete(reference.id));referenceAnalysisTas…6814 tokens truncated…filter(item=>item.id!==activeOverlay.id);d.activeOverlay=''})));}
     const overlayPicker=photoPicker(session,activeOverlay?.assetId||'',asset=>mutate(session,activeOverlay?'Imagem extra trocada':'Imagem extra adicionada',()=>{story.overlays=Array.isArray(story.overlays)?story.overlays:[];if(activeOverlay)activeOverlay.assetId=asset.id;else{const overlay=createOverlayImage(asset,api.uid);story.overlays.push(overlay);d.activeOverlay=overlay.id}}),activeOverlay?'Escolher outra imagem para sobrepor':'Escolher imagem do perfil para sobrepor','overlayPickerOpen');overlayPicker.classList.add('devil-design-overlay-picker');controls.append(overlayPicker);
     controls.append(range('Enquadramento horizontal da foto',0,100,story.photoX??50,value=>mutate(session,'Enquadramento da foto alterado',()=>story.photoX=value)));
     controls.append(range('Enquadramento vertical da foto',0,100,story.photoY??50,value=>mutate(session,'Enquadramento da foto alterado',()=>story.photoY=value)));
@@ -891,7 +732,7 @@ if(/destaque|destaca/.test(text))return {kind:'highlight',index,target:message.m
     ctx.fillStyle=story.background||'#292724';ctx.fillRect(0,0,STORY_W,STORY_H);
     const photo=editorAssets(session).find(item=>item.id===story.photoAssetId);
     if(photo){const blob=await api.loadProfileAssetFile(photo),url=URL.createObjectURL(blob),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});const scale=Math.max(STORY_W/image.width,STORY_H/image.height)*(story.photoScale||1),width=image.width*scale,height=image.height*scale;ctx.drawImage(image,(STORY_W-width)*(story.photoX??50)/100,(STORY_H-height)*(story.photoY??50)/100,width,height);}finally{URL.revokeObjectURL(url)}}
-    const shade=ctx.createLinearGradient(0,0,0,STORY_H);shade.addColorStop(0,'rgba(0,0,0,'+Math.min(.8,story.overlay||0)+')');shade.addColorStop(1,'rgba(0,0,0,'+Math.min(.86,(story.overlay||0)+.2)+')');ctx.fillStyle=shade;ctx.fillRect(0,0,STORY_W,STORY_H);
+    const shadeStops=resolveStoryOverlayStops(story.overlay),shade=ctx.createLinearGradient(0,0,0,STORY_H);shade.addColorStop(0,'rgba(0,0,0,'+shadeStops.top+')');shade.addColorStop(1,'rgba(0,0,0,'+shadeStops.bottom+')');ctx.fillStyle=shade;ctx.fillRect(0,0,STORY_W,STORY_H);
     for(const overlay of story.overlays||[]){const asset=editorAssets(session).find(item=>String(item.id)===String(overlay.assetId));if(!asset)continue;const blob=await api.loadProfileAssetFile(asset),url=URL.createObjectURL(blob),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});const width=STORY_W*Number(overlay.width||34)/100,height=width*image.height/image.width,cx=STORY_W*Number(overlay.x??50)/100,cy=STORY_H*Number(overlay.y??50)/100,radius=Math.min(width,height)*Number(overlay.borderRadius||0)/100;ctx.save();if(overlay.shadow){ctx.shadowColor='rgba(0,0,0,.28)';ctx.shadowBlur=28;ctx.shadowOffsetY=12}ctx.beginPath();ctx.roundRect(cx-width/2,cy-height/2,width,height,radius);ctx.clip();ctx.drawImage(image,cx-width/2,cy-height/2,width,height);ctx.restore();if(Number(overlay.borderWidth||0)>0){ctx.save();ctx.strokeStyle=overlay.borderColor||'#fff';ctx.lineWidth=Number(overlay.borderWidth);ctx.beginPath();ctx.roundRect(cx-width/2,cy-height/2,width,height,radius);ctx.stroke();ctx.restore()}}finally{URL.revokeObjectURL(url)}}
     for(const layer of story.layers){
       const center=STORY_W*layer.x/100,width=STORY_W*layer.width/100,align=layer.align||'center';
