@@ -4,8 +4,10 @@ import {
   classifyContentBoardFormat,
   contentBoardKey,
   countContentBoardStatuses,
+  hasContentBoardCopy,
   resolveContentBoardEpisode,
   resolveContentBoardSession,
+  selectContentBoardExamples,
   statusFromContentChecklist,
 } from './content-panel.mjs';
 
@@ -42,4 +44,26 @@ test('summary counts include every Kanban status and checklist progression remai
 
 test('task metadata is keyed by profile and history identity', () => {
   assert.notEqual(contentBoardKey({ clientId: 'profileA', id: 'x' }), contentBoardKey({ clientId: 'profileB', id: 'x' }));
+});
+
+test('board chooses one newest complete copy per available format and hides empty legacy records', () => {
+  const storiesOld = { id: 'ep-so', sessionId: 's-old', clientId: 'profileA', type: 'stories', updatedAt: '2026-12-01', episode: { id: 'ep-so', stories: [{ text: 'Copy antiga' }] } };
+  const storiesNew = { id: 'ep-sn', sessionId: 's-new', clientId: 'profileA', type: 'stories', updatedAt: '2026-12-05', episode: { id: 'ep-sn', stories: [{ text: 'Copy nova' }] } };
+  const reel = { id: 'r', clientId: 'profileA', format: 'reel', updatedAt: '2026-12-04', episode: { script: 'Roteiro de Reel pronto.' } };
+  const empty = { id: 'empty', clientId: 'profileA', format: 'static', updatedAt: '2026-12-06', episode: { text: '' } };
+  const state = { storySessions: { profileA: { 's-old': { ...storiesOld, id: 's-old' }, 's-new': { ...storiesNew, id: 's-new' } } }, history: [storiesOld, storiesNew, reel, empty] };
+  assert.equal(hasContentBoardCopy(empty, empty.episode), false);
+  const items = selectContentBoardExamples(state.history, state);
+  assert.deepEqual(items.map(item => item.id).sort(), ['ep-sn', 'r']);
+});
+
+test('board keeps tasks with user progress in addition to format examples', () => {
+  const first = { id: 'first', clientId: 'profileA', type: 'stories', updatedAt: '2026-12-05', episode: { brief: { contentFormat: 'stories' }, stories: [{ text: 'Copy pronta' }] } };
+  const progress = { id: 'progress', clientId: 'profileA', type: 'stories', updatedAt: '2026-12-04', episode: { brief: { contentFormat: 'stories' }, stories: [{ text: 'Outra copy pronta' }] } };
+  const state = { history: [first, progress], contentBoardMeta: { 'profileA::progress': { status: 'in-progress', checks: { produced: true } } } };
+  assert.deepEqual(selectContentBoardExamples(state.history, state).map(item => item.id).sort(), ['first', 'progress']);
+});
+
+test('Stories format is recognized when persisted metadata uses the plural label', () => {
+  assert.equal(classifyContentBoardFormat({ type: 'stories' }, { stories: [{ text: 'Copy' }] }, null), 'stories');
 });

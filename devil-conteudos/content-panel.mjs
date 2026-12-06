@@ -53,14 +53,14 @@ export function resolveContentBoardEpisode(item, state) {
 
 export function classifyContentBoardFormat(item, episode, session) {
   const raw = String(episode?.brief?.contentFormat || episode?.contentFormat || episode?.format || session?.type || item?.contentFormat || '').toLowerCase();
-  if (/story/.test(raw)) return 'stories';
+  if (/stor(y|ies)/.test(raw)) return 'stories';
   if (/reel|short.?video/.test(raw)) return 'reel';
   if (/carousel|carrossel|slide/.test(raw)) return 'carousel';
   if (/static|post/.test(raw)) return 'static';
   if (/live/.test(raw)) return 'live';
   if (Array.isArray(episode?.slides)) return 'carousel';
   if (episode?.script || episode?.roteiro) return 'reel';
-  if (Array.isArray(episode?.stories) && session?.type === 'stories') return 'stories';
+  if (Array.isArray(episode?.stories) && (session?.type === 'stories' || item?.type === 'stories' || item?.kind === 'stories')) return 'stories';
   const legacy = String(item?.format || '').toLowerCase();
   if (/reel|carousel|carrossel|static|post|live/.test(legacy)) return /reel/.test(legacy) ? 'reel' : /carousel|carrossel/.test(legacy) ? 'carousel' : /live/.test(legacy) ? 'live' : 'static';
   return 'unknown';
@@ -105,6 +105,33 @@ function fallbackCopy(item, episode) {
     .find((value) => value && value !== objective && value !== title) || '';
 }
 
+export function hasContentBoardCopy(item, episode, meta = {}) {
+  const blocks = copyBlocks(episode);
+  if (blocks.rows.some((row) => String(row.text || '').trim())) return true;
+  const fields = [episode?.script, episode?.roteiro, episode?.caption, episode?.copy, episode?.text, episode?.body,
+    item?.copy, item?.caption, item?.script, item?.text, meta.copyText];
+  return fields.some((value) => String(value || '').trim());
+}
+
+export function selectContentBoardExamples(items = [], state = {}) {
+  const chosen = new Map();
+  const changed = [];
+  for (const item of items) {
+    const episode = resolveContentBoardEpisode(item, state);
+    const session = resolveContentBoardSession(item, state);
+    const format = classifyContentBoardFormat(item, episode, session);
+    const meta = state?.contentBoardMeta?.[contentBoardKey(item)] || {};
+    if (!hasContentBoardCopy(item, episode, meta)) continue;
+    const hasProgress = !!(meta.status || meta.copyText || meta.copyEdits || Object.keys(meta.checks || {}).length);
+    if (hasProgress) { changed.push(item); continue; }
+    if (!['stories', 'reel', 'carousel', 'static'].includes(format)) continue;
+    const current = chosen.get(format);
+    if (!current || Date.parse(item.updatedAt || item.createdAt || 0) > Date.parse(current.updatedAt || current.createdAt || 0)) chosen.set(format, item);
+  }
+  return [...new Map([...chosen.values(), ...changed].map(item => [contentBoardKey(item), item])).values()]
+    .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+}
+
 function episodeWithEdits(item, episode, meta, api) {
   const copy = episode ? structuredClone(episode) : { id: item.id || api.uid(), clientId: item.clientId, theme: item.title || 'Nova criação', objective: item.requestText || '', brief: {} };
   const blocks = copyBlocks(copy), edits = meta.copyEdits || {};
@@ -128,7 +155,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./content-panel.css?v=20261206-content-panel-v3', import.meta.url).href;
+  style.href = new URL('./content-panel.css?v=20261206-content-panel-v4', import.meta.url).href;
   document.head.append(style);
 
   let selectedId = '';
@@ -141,7 +168,8 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   function currentRows() {
     const profile = api.activeClient();
-    return { profile, items: profile ? visibleContent(app(), profile.id) : [] };
+    const state = app();
+    return { profile, items: profile ? selectContentBoardExamples(visibleContent(state, profile.id), state) : [] };
   }
 
   function statusFor(item) {
@@ -195,11 +223,30 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     return typeof meta.copyText === 'string' ? meta.copyText : fallbackCopy(item, episode);
   }
 
-  function openInStudio(item, episode, meta) {
+  async function openInStudio(item, episode, meta) {
     const session = resolveContentBoardSession(item, app());
     const draft = episodeWithEdits(item, episode, meta, api);
     draft.clientId = item.clientId;
     const format = classifyContentBoardFormat(item, episode, session);
+    if (format === 'stories') {
+      dialog.close();
+      const sourceSession = {
+        ...(session || {}),
+        id: String(session?.id || item.sessionId || item.contentSessionId || item.id),
+        userId: String(api.user?.uid || session?.userId || ''),
+        profileId: String(item.clientId),
+        type: 'stories',
+        episode: draft,
+        title: item.title || draft.theme || 'Stories',
+        requestText: item.requestText || draft.objective || '',
+      };
+      const opened = await window.devilStories?.startHistoryBase?.({ sourceSession, profileId: item.clientId });
+      if (!opened) {
+        const status = $('#saveStatus');
+        if (status) status.textContent = 'Não consegui abrir esta copy no chat de Stories. A tarefa continua salva no painel.';
+      }
+      return;
+    }
     if (format !== 'unknown') {
       draft.brief = { ...(draft.brief || {}), contentFormat: format };
       const selector = $('#contentFormat');
@@ -211,22 +258,18 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   function openInStrategy(item, episode, meta) {
     const session = resolveContentBoardSession(item, app());
-    const text = $('#strategyText');
-    const reply = $('#strategyReply');
-    const activeConversation = $('#strategyConversation') && !$('#strategyConversation').hidden;
-    const target = activeConversation && reply ? reply : text;
     const context = [
       `Quero trabalhar esta tarefa do Painel: ${item.title || episode?.theme || 'Conteúdo'}.`,
       `Objetivo: ${episode?.objective || item.requestText || 'não registrado'}.`,
       `Formato: ${formatLabel(classifyContentBoardFormat(item, episode, session))}.`,
       contentText(item, episode, meta) ? `Copy atual:\n${contentText(item, episode, meta)}` : 'A copy ainda precisa ser escrita.'
     ].join('\n\n');
-    const profile = $('#strategyProfile');
-    if (profile) { profile.value = item.clientId; profile.dispatchEvent(new Event('change', { bubbles: true })); }
-    if (target) target.value = [target.value.trim(), context].filter(Boolean).join('\n\n---\n\n');
     dialog.close();
-    $('[data-view="strategyLab"]')?.click();
-    (activeConversation ? reply : text)?.dispatchEvent(new Event('input', { bubbles: true }));
+    const opened = window.devilStrategist?.startTaskConversation?.({ profileId: item.clientId, prompt: context, title: item.title || episode?.theme || 'Conteúdo' });
+    if (!opened) {
+      const status = $('#saveStatus');
+      if (status) status.textContent = 'Não consegui abrir uma conversa estratégica nova. A tarefa continua salva no painel.';
+    }
   }
 
   function renderCard(item) {
