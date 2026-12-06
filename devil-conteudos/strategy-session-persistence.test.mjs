@@ -1,6 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeStrategySessionMessages,selectStrategyRecommendation} from './strategy-intelligence.mjs';
+import {mergeStrategySessionMessages,ensureStrategySessionMessages,selectStrategyRecommendation} from './strategy-intelligence.mjs';
 
 test('reconcilia a resposta assíncrona na sessão atual sem duplicar mensagens',()=>{
   const user={id:'u-1',role:'user',requestId:'r-1',content:'análise',createdAt:'2026-12-01T13:00:00.000Z'};
@@ -37,3 +37,5 @@ test('an incoming stale snapshot does not roll back the newer session status',()
   assert.equal(merged.status,'in_progress');
   assert.deepEqual(merged.messages.map(message=>message.id),['u-1','a-1']);
 });
+
+test('normaliza sessoes estrategicas sem mensagens antes de gravar o historico',()=>{const source={id:'s-empty',goal:'Nova conversa'};const normalized=ensureStrategySessionMessages(source);assert.deepEqual(normalized.messages,[]);assert.equal(source.messages,undefined);assert.deepEqual(ensureStrategySessionMessages({...source,messages:[{id:'m-1',role:'assistant'}]}).messages,[{id:'m-1',role:'assistant'}])});
