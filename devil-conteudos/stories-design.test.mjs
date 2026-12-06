@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,fetchDesignJson,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay,resolveStoryOverlayStops} from './stories-design.mjs';
 import {STUDIO_NETWORKS,STUDIO_FORMAT_AVAILABILITY,isStudioFormatAvailable} from './studio-navigation.mjs';
-import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage,createStoryHistoryBaseSession} from './stories-copy.js';
+import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage,createStoryHistoryBaseSession,attachStoryHistoryCopyForReview} from './stories-copy.js';
 import {findEncodingProblems} from './encoding-check.mjs';
 import {rankRelevantKnowledge,selectProfileKnowledge,mergeConversationLocalState,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,findLinkedContentSession,normalizeStrategyAnalysis,normalizeStrategyContentFormat,validateStrategyFileLimits,splitKnowledgeChunks,prepareKnowledgeSyncItems,collectStrategyUsageRows} from './strategy-intelligence.mjs';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs';
@@ -127,6 +127,14 @@ test('using a Stories history item as a base creates an isolated new session wit
  const source={id:'session-old',contentSessionId:'session-old',profileId:'profile-1',userId:'user-1',sequenceId:'SEQ_013',status:'ready_for_design',creationBrief:{goal:'Divulgar consultoria',topic:'Bastidores'},episode:{id:'ep-old',sequenceId:'SEQ_013',theme:'Bastidores',objective:'Divulgar consultoria',cta:'Acesse o link',stories:[{point:'Ponto de partida',text:'Copy aprovada'}]},design:{contentSessionId:'session-old',status:'ready'}};
  const base=createStoryHistoryBaseSession(source,{id:'session-new',userId:'user-1',profileId:'profile-1',now:'2026-11-30T12:00:00.000Z'});
  assert.equal(base.contentSessionId,'session-new');assert.equal(base.sequenceId,null);assert.equal(base.selectedStoryId,'');assert.equal(base.episode,null);assert.equal(base.finalCopy,null);assert.equal(base.design,null);assert.equal(base.creationBrief.goal,'Divulgar consultoria');assert.match(base.messages[0].content,/Copy aprovada/);assert.equal(source.contentSessionId,'session-old');assert.equal(source.design.status,'ready');
+});
+
+test('Panel Stories handoff keeps the copy and sequence structured for review in the new session',()=>{
+ const sourceEpisode={id:'ep-original',contentSessionId:'session-original',clientId:'profile-1',sequenceId:'SEQ_030',theme:'Perguntas que todo mundo envia',objective:'Responder dúvidas de prospecção',cta:'Responda à enquete',stories:[{id:'s1',point:'Ponto de partida',text:'Copy original 1',interaction:'Enquete'}, {id:'s2',point:'Ponto de decisão',text:'Copy original 2'}]};
+ const source={id:'session-original',contentSessionId:'session-original',profileId:'profile-1',userId:'user-1',type:'stories',carryCopyForReview:true,episode:sourceEpisode};
+ const base=createStoryHistoryBaseSession(source,{id:'session-new',userId:'user-1',profileId:'profile-1'});
+ assert.equal(attachStoryHistoryCopyForReview(base,source.episode,'profile-1'),true);
+ assert.equal(base.status,'copy_review');assert.equal(base.sequenceId,'SEQ_030');assert.equal(base.selectedSequenceId,'SEQ_030');assert.equal(base.episode.stories.length,2);assert.equal(base.episode.stories[0].text,'Copy original 1');assert.equal(base.episode.contentSessionId,'session-new');assert.equal(base.episode.clientId,'profile-1');assert.equal(base.creationBrief.desired_story_count,2);assert.equal(base.historyBase.carryCopyForReview,true);assert.equal(base.finalCopy,null);assert.equal(base.design,null);assert.equal(sourceEpisode.contentSessionId,'session-original');assert.equal(sourceEpisode.sequenceId,'SEQ_030');
 });
 
 test('legacy history summary remains usable as a base without inventing a saved conversation',()=>{
