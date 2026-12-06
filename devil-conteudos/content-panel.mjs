@@ -1,15 +1,15 @@
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
-  { id: 'in-progress', label: 'Em produção', color: 'amber' },
-  { id: 'review', label: 'Em revisão', color: 'violet' },
+  { id: 'in-progress', label: 'Em produÃ§Ã£o', color: 'amber' },
+  { id: 'review', label: 'Em revisÃ£o', color: 'violet' },
   { id: 'ready', label: 'Pronto', color: 'blue' },
   { id: 'published', label: 'Publicado', color: 'green' },
 ];
 
 const STEP_CHECKS = [
   ['copyReviewed', 'Copy revisada'],
-  ['produced', 'Gravação / produção'],
-  ['designDone', 'Design concluído'],
+  ['produced', 'GravaÃ§Ã£o / produÃ§Ã£o'],
+  ['designDone', 'Design concluÃ­do'],
   ['published', 'Publicado'],
 ];
 
@@ -53,14 +53,14 @@ export function resolveContentBoardEpisode(item, state) {
 
 export function classifyContentBoardFormat(item, episode, session) {
   const raw = String(episode?.brief?.contentFormat || episode?.contentFormat || episode?.format || session?.type || item?.contentFormat || '').toLowerCase();
-  if (/story/.test(raw)) return 'stories';
+  if (/stor(y|ies)/.test(raw)) return 'stories';
   if (/reel|short.?video/.test(raw)) return 'reel';
   if (/carousel|carrossel|slide/.test(raw)) return 'carousel';
   if (/static|post/.test(raw)) return 'static';
   if (/live/.test(raw)) return 'live';
   if (Array.isArray(episode?.slides)) return 'carousel';
   if (episode?.script || episode?.roteiro) return 'reel';
-  if (Array.isArray(episode?.stories) && session?.type === 'stories') return 'stories';
+  if (Array.isArray(episode?.stories) && (session?.type === 'stories' || item?.type === 'stories' || item?.kind === 'stories')) return 'stories';
   const legacy = String(item?.format || '').toLowerCase();
   if (/reel|carousel|carrossel|static|post|live/.test(legacy)) return /reel/.test(legacy) ? 'reel' : /carousel|carrossel/.test(legacy) ? 'carousel' : /live/.test(legacy) ? 'live' : 'static';
   return 'unknown';
@@ -79,7 +79,7 @@ function visibleContent(state, clientId) {
 }
 
 function formatLabel(format) {
-  return ({ stories: 'Stories', reel: 'Reels', carousel: 'Carrossel', static: 'Post estático', live: 'Live', unknown: 'Formato a identificar' })[format] || 'Conteúdo';
+  return ({ stories: 'Stories', reel: 'Reels', carousel: 'Carrossel', static: 'Post estÃ¡tico', live: 'Live', unknown: 'Formato a identificar' })[format] || 'ConteÃºdo';
 }
 
 function formatDate(value) {
@@ -105,8 +105,33 @@ function fallbackCopy(item, episode) {
     .find((value) => value && value !== objective && value !== title) || '';
 }
 
+export function hasContentBoardCopy(item, episode, meta = {}) {
+  const blocks = copyBlocks(episode);
+  if (blocks.rows.some((row) => [row.headline, row.text].some((value) => String(value || '').trim()))) return true;
+  return !!String(meta.copyText || fallbackCopy(item, episode) || '').trim();
+}
+
+export function selectContentBoardExamples(items = [], state = {}) {
+  const chosen = new Map();
+  const changed = [];
+  for (const item of items) {
+    const episode = resolveContentBoardEpisode(item, state);
+    const session = resolveContentBoardSession(item, state);
+    const format = classifyContentBoardFormat(item, episode, session);
+    const meta = state?.contentBoardMeta?.[contentBoardKey(item)] || {};
+    if (!hasContentBoardCopy(item, episode, meta)) continue;
+    const hasProgress = !!(meta.status || meta.copyText || meta.copyEdits || Object.keys(meta.checks || {}).length);
+    if (hasProgress) { changed.push(item); continue; }
+    if (!['stories', 'reel', 'carousel', 'static'].includes(format)) continue;
+    const current = chosen.get(format);
+    if (!current || Date.parse(item.updatedAt || item.createdAt || 0) > Date.parse(current.updatedAt || current.createdAt || 0)) chosen.set(format, item);
+  }
+  return [...new Map([...chosen.values(), ...changed].map(item => [contentBoardKey(item), item])).values()]
+    .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+}
+
 function episodeWithEdits(item, episode, meta, api) {
-  const copy = episode ? structuredClone(episode) : { id: item.id || api.uid(), clientId: item.clientId, theme: item.title || 'Nova criação', objective: item.requestText || '', brief: {} };
+  const copy = episode ? structuredClone(episode) : { id: item.id || api.uid(), clientId: item.clientId, theme: item.title || 'Nova criaÃ§Ã£o', objective: item.requestText || '', brief: {} };
   const blocks = copyBlocks(copy), edits = meta.copyEdits || {};
   if (blocks.rows.length && Array.isArray(edits[blocks.key])) {
     copy[blocks.key] = copy[blocks.key].map((row, index) => ({ ...row, ...edits[blocks.key][index] }));
@@ -128,7 +153,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./content-panel.css?v=20261206-content-panel-v3', import.meta.url).href;
+  style.href = new URL('./content-panel.css?v=20261206-content-panel-v4', import.meta.url).href;
   document.head.append(style);
 
   let selectedId = '';
@@ -141,7 +166,8 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   function currentRows() {
     const profile = api.activeClient();
-    return { profile, items: profile ? visibleContent(app(), profile.id) : [] };
+    const state = app();
+    return { profile, items: profile ? selectContentBoardExamples(visibleContent(state, profile.id), state) : [] };
   }
 
   function statusFor(item) {
@@ -167,7 +193,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   function summaryMarkup(profile, items) {
     const counts = countContentBoardStatuses(items, statusFor);
     const chips = STATUS_COLUMNS.map((column) => `<span class="content-board-stat content-board-stat-${column.color}"><i></i>${esc(column.label)}: <strong>${counts[column.id]}</strong></span>`).join('');
-    return `<span class="content-board-profile">Perfil: <strong>${esc(profile.name || profile.profile?.instagramHandle || 'Selecionado')}</strong></span><span class="content-board-stat">${items.length} ${items.length === 1 ? 'criação salva' : 'criações salvas'}</span>${chips}`;
+    return `<span class="content-board-profile">Perfil: <strong>${esc(profile.name || profile.profile?.instagramHandle || 'Selecionado')}</strong></span><span class="content-board-stat">${items.length} ${items.length === 1 ? 'criaÃ§Ã£o salva' : 'criaÃ§Ãµes salvas'}</span>${chips}`;
   }
 
   function renderCopyEditor(item, episode, meta) {
@@ -176,11 +202,11 @@ export function mountContentPanel({ api, app, save, $, esc }) {
       const edits = Array.isArray(meta.copyEdits?.[blocks.key]) ? meta.copyEdits[blocks.key] : [];
       return blocks.rows.map((row, index) => {
         const current = { ...row, ...(edits[index] || {}) };
-        return `<article class="content-board-edit-block" data-copy-row="${index}"><p class="eyebrow">${esc(current.label)}</p>${current.headline ? `<label class="field"><span>Gancho / título</span><input data-copy-headline value="${esc(current.headline)}"></label>` : ''}<label class="field"><span>Copy</span><textarea data-copy-text rows="5">${esc(current.text)}</textarea></label>${current.interaction ? `<small>Interação sugerida: ${esc(current.interaction)}</small>` : ''}</article>`;
+        return `<article class="content-board-edit-block" data-copy-row="${index}"><p class="eyebrow">${esc(current.label)}</p>${current.headline ? `<label class="field"><span>Gancho / tÃ­tulo</span><input data-copy-headline value="${esc(current.headline)}"></label>` : ''}<label class="field"><span>Copy</span><textarea data-copy-text rows="5">${esc(current.text)}</textarea></label>${current.interaction ? `<small>InteraÃ§Ã£o sugerida: ${esc(current.interaction)}</small>` : ''}</article>`;
       }).join('');
     }
     const text = typeof meta.copyText === 'string' ? meta.copyText : fallbackCopy(item, episode);
-    return `${text ? '' : '<p class="content-board-copy-missing">Ainda não encontrei um roteiro salvo nesta tarefa. Você pode escrever a copy aqui ou abrir a tarefa no Estúdio.</p>'}<label class="field"><span>Texto do conteúdo</span><textarea data-copy-text rows="10" placeholder="Escreva ou ajuste o conteúdo aqui...">${esc(text)}</textarea></label>`;
+    return `${text ? '' : '<p class="content-board-copy-missing">Ainda nÃ£o encontrei um roteiro salvo nesta tarefa. VocÃª pode escrever a copy aqui ou abrir a tarefa no EstÃºdio.</p>'}<label class="field"><span>Texto do conteÃºdo</span><textarea data-copy-text rows="10" placeholder="Escreva ou ajuste o conteÃºdo aqui...">${esc(text)}</textarea></label>`;
   }
 
   function contentText(item, episode, meta) {
@@ -195,11 +221,30 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     return typeof meta.copyText === 'string' ? meta.copyText : fallbackCopy(item, episode);
   }
 
-  function openInStudio(item, episode, meta) {
+  async function openInStudio(item, episode, meta) {
     const session = resolveContentBoardSession(item, app());
     const draft = episodeWithEdits(item, episode, meta, api);
     draft.clientId = item.clientId;
     const format = classifyContentBoardFormat(item, episode, session);
+    if (format === 'stories') {
+      dialog.close();
+      const sourceSession = {
+        ...(session || {}),
+        id: String(session?.id || item.sessionId || item.contentSessionId || item.id),
+        userId: String(api.user?.uid || session?.userId || ''),
+        profileId: String(item.clientId),
+        type: 'stories',
+        episode: draft,
+        title: item.title || draft.theme || 'Stories',
+        requestText: item.requestText || draft.objective || '',
+      };
+      const opened = await window.devilStories?.startHistoryBase?.({ sourceSession, profileId: item.clientId });
+      if (!opened) {
+        const status = $('#saveStatus');
+        if (status) status.textContent = 'NÃ£o consegui abrir esta copy no chat de Stories. A tarefa continua salva no painel.';
+      }
+      return;
+    }
     if (format !== 'unknown') {
       draft.brief = { ...(draft.brief || {}), contentFormat: format };
       const selector = $('#contentFormat');
@@ -211,22 +256,18 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   function openInStrategy(item, episode, meta) {
     const session = resolveContentBoardSession(item, app());
-    const text = $('#strategyText');
-    const reply = $('#strategyReply');
-    const activeConversation = $('#strategyConversation') && !$('#strategyConversation').hidden;
-    const target = activeConversation && reply ? reply : text;
     const context = [
-      `Quero trabalhar esta tarefa do Painel: ${item.title || episode?.theme || 'Conteúdo'}.`,
-      `Objetivo: ${episode?.objective || item.requestText || 'não registrado'}.`,
+      `Quero trabalhar esta tarefa do Painel: ${item.title || episode?.theme || 'ConteÃºdo'}.`,
+      `Objetivo: ${episode?.objective || item.requestText || 'nÃ£o registrado'}.`,
       `Formato: ${formatLabel(classifyContentBoardFormat(item, episode, session))}.`,
       contentText(item, episode, meta) ? `Copy atual:\n${contentText(item, episode, meta)}` : 'A copy ainda precisa ser escrita.'
     ].join('\n\n');
-    const profile = $('#strategyProfile');
-    if (profile) { profile.value = item.clientId; profile.dispatchEvent(new Event('change', { bubbles: true })); }
-    if (target) target.value = [target.value.trim(), context].filter(Boolean).join('\n\n---\n\n');
     dialog.close();
-    $('[data-view="strategyLab"]')?.click();
-    (activeConversation ? reply : text)?.dispatchEvent(new Event('input', { bubbles: true }));
+    const opened = window.devilStrategist?.startTaskConversation?.({ profileId: item.clientId, prompt: context, title: item.title || episode?.theme || 'ConteÃºdo' });
+    if (!opened) {
+      const status = $('#saveStatus');
+      if (status) status.textContent = 'NÃ£o consegui abrir uma conversa estratÃ©gica nova. A tarefa continua salva no painel.';
+    }
   }
 
   function renderCard(item) {
@@ -237,24 +278,24 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     const done = STEP_CHECKS.filter(([key]) => checks[key]).length;
     const objective = episode?.objective || item.requestText || '';
     const format = classifyContentBoardFormat(item, episode, resolveContentBoardSession(item, state));
-    return `<button class="content-board-card" type="button" draggable="true" data-board-open="${esc(item.id)}" data-board-item="${esc(item.id)}" aria-label="Abrir ${esc(item.title || episode?.theme || 'conteúdo')}">
+    return `<button class="content-board-card" type="button" draggable="true" data-board-open="${esc(item.id)}" data-board-item="${esc(item.id)}" aria-label="Abrir ${esc(item.title || episode?.theme || 'conteÃºdo')}">
       <span class="content-board-card-top"><span class="content-board-format">${esc(formatLabel(format))}</span><span class="content-board-date">${esc(formatDate(item.updatedAt || item.createdAt))}</span></span>
-      <strong>${esc(item.title || episode?.theme || 'Conteúdo sem título')}</strong>
-      <span class="content-board-card-objective">${esc(objective || 'Objetivo ainda não registrado.')}</span>
-      <span class="content-board-card-footer"><span>${done}/${STEP_CHECKS.length} etapas</span><span class="content-board-open-label">Abrir tarefa →</span></span>
+      <strong>${esc(item.title || episode?.theme || 'ConteÃºdo sem tÃ­tulo')}</strong>
+      <span class="content-board-card-objective">${esc(objective || 'Objetivo ainda nÃ£o registrado.')}</span>
+      <span class="content-board-card-footer"><span>${done}/${STEP_CHECKS.length} etapas</span><span class="content-board-open-label">Abrir tarefa â†’</span></span>
     </button>`;
   }
 
   function render() {
     const { profile, items } = currentRows();
     if (!profile) {
-      summary.innerHTML = '<p class="content-board-empty">Entre e selecione um perfil para ver as criações vinculadas a ele.</p>';
+      summary.innerHTML = '<p class="content-board-empty">Entre e selecione um perfil para ver as criaÃ§Ãµes vinculadas a ele.</p>';
       root.innerHTML = '';
       return;
     }
     if (!items.length) {
       summary.innerHTML = summaryMarkup(profile, items);
-      root.innerHTML = '<div class="content-board-empty content-board-no-items"><strong>Seu painel está pronto para receber criações.</strong><p>Quando você salvar uma copy no Estúdio, ela aparece aqui com o objetivo e o roteiro organizados para produção.</p><button type="button" class="button primary" data-content-board-studio>Começar no Estúdio</button></div>';
+      root.innerHTML = '<div class="content-board-empty content-board-no-items"><strong>Seu painel estÃ¡ pronto para receber criaÃ§Ãµes.</strong><p>Quando vocÃª salvar uma copy no EstÃºdio, ela aparece aqui com o objetivo e o roteiro organizados para produÃ§Ã£o.</p><button type="button" class="button primary" data-content-board-studio>ComeÃ§ar no EstÃºdio</button></div>';
       root.querySelector('[data-content-board-studio]')?.addEventListener('click', () => $('[data-view="studio"]')?.click());
       return;
     }
@@ -263,7 +304,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
       const rows = items.filter((item) => statusFor(item) === column.id);
       return `<section class="content-board-column content-board-column-${column.color}" data-board-status="${column.id}" aria-label="${column.label}, ${rows.length} tarefas">
         <header><span class="content-board-status-dot"></span><h3>${column.label}</h3><span class="content-board-column-count">${rows.length}</span></header>
-        <div class="content-board-column-cards">${rows.length ? rows.map(renderCard).join('') : '<p class="content-board-empty-column">Solte um cartão aqui</p>'}</div>
+        <div class="content-board-column-cards">${rows.length ? rows.map(renderCard).join('') : '<p class="content-board-empty-column">Solte um cartÃ£o aqui</p>'}</div>
       </section>`;
     }).join('');
     root.querySelectorAll('[data-board-item]').forEach((card) => {
@@ -296,12 +337,12 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     const series = seriesFor(item, episode);
     const checks = meta.checks || {};
     const format = classifyContentBoardFormat(item, episode, session);
-    detail.innerHTML = `<header class="content-board-detail-head"><div><p class="eyebrow">${esc(formatLabel(format))} · ${esc(item.profileName || api.activeClient()?.name || 'Perfil selecionado')}</p><h2 id="contentBoardDialogTitle">${esc(item.title || episode?.theme || 'Conteúdo')}</h2></div><button type="button" class="button tiny" data-board-close aria-label="Fechar tarefa">Fechar</button></header>
+    detail.innerHTML = `<header class="content-board-detail-head"><div><p class="eyebrow">${esc(formatLabel(format))} Â· ${esc(item.profileName || api.activeClient()?.name || 'Perfil selecionado')}</p><h2 id="contentBoardDialogTitle">${esc(item.title || episode?.theme || 'ConteÃºdo')}</h2></div><button type="button" class="button tiny" data-board-close aria-label="Fechar tarefa">Fechar</button></header>
       <div class="content-board-detail-layout"><main class="content-board-detail-main">
-        <section><p class="eyebrow">OBJETIVO DA CRIAÇÃO</p><p>${esc(episode?.objective || item.requestText || 'Não registrado nesta criação.')}</p></section>
-        <section><p class="eyebrow">ESTRATÉGIA E CONTEXTO</p><p>${series ? `Série/campanha: <strong>${esc(series.name || series.title || 'Série ativa')}</strong>` : item.sourceStrategyId ? 'Criação vinculada a uma estratégia salva.' : 'Sem vínculo com uma série ou campanha registrada.'}</p>${episode?.brief?.theme ? `<p>Tema: ${esc(episode.brief.theme)}</p>` : ''}</section>
-        <section><p class="eyebrow">ROTEIRO / COPY DO CONTEÚDO</p><div class="content-board-copy">${renderCopyEditor(item, episode, meta)}</div><button type="button" class="button primary" data-board-save-copy>Salvar copy</button></section>
-      </main><aside class="content-board-detail-side"><label class="field"><span>Etapa de produção</span><select data-board-status-select>${STATUS_COLUMNS.map((column) => `<option value="${column.id}"${statusFor(item) === column.id ? ' selected' : ''}>${column.label}</option>`).join('')}</select></label><section class="content-board-checklist"><p class="eyebrow">CHECKLIST</p>${STEP_CHECKS.map(([key, label]) => `<label><input type="checkbox" data-board-check="${key}"${checks[key] ? ' checked' : ''}><span>${label}</span></label>`).join('')}</section><p class="micro">A copy editada fica salva nesta tarefa. Você pode continuar o trabalho em qualquer um dos dois ambientes.</p><button type="button" class="button" data-board-strategy>Abrir no Laboratório de Estratégias</button><button type="button" class="button primary" data-board-studio>Abrir no Estúdio</button><button type="button" class="button" data-board-history>Ver no Histórico</button></aside></div>`;
+        <section><p class="eyebrow">OBJETIVO DA CRIAÃ‡ÃƒO</p><p>${esc(episode?.objective || item.requestText || 'NÃ£o registrado nesta criaÃ§Ã£o.')}</p></section>
+        <section><p class="eyebrow">ESTRATÃ‰GIA E CONTEXTO</p><p>${series ? `SÃ©rie/campanha: <strong>${esc(series.name || series.title || 'SÃ©rie ativa')}</strong>` : item.sourceStrategyId ? 'CriaÃ§Ã£o vinculada a uma estratÃ©gia salva.' : 'Sem vÃ­nculo com uma sÃ©rie ou campanha registrada.'}</p>${episode?.brief?.theme ? `<p>Tema: ${esc(episode.brief.theme)}</p>` : ''}</section>
+        <section><p class="eyebrow">ROTEIRO / COPY DO CONTEÃšDO</p><div class="content-board-copy">${renderCopyEditor(item, episode, meta)}</div><button type="button" class="button primary" data-board-save-copy>Salvar copy</button></section>
+      </main><aside class="content-board-detail-side"><label class="field"><span>Etapa de produÃ§Ã£o</span><select data-board-status-select>${STATUS_COLUMNS.map((column) => `<option value="${column.id}"${statusFor(item) === column.id ? ' selected' : ''}>${column.label}</option>`).join('')}</select></label><section class="content-board-checklist"><p class="eyebrow">CHECKLIST</p>${STEP_CHECKS.map(([key, label]) => `<label><input type="checkbox" data-board-check="${key}"${checks[key] ? ' checked' : ''}><span>${label}</span></label>`).join('')}</section><p class="micro">A copy editada fica salva nesta tarefa. VocÃª pode continuar o trabalho em qualquer um dos dois ambientes.</p><button type="button" class="button" data-board-strategy>Abrir no LaboratÃ³rio de EstratÃ©gias</button><button type="button" class="button primary" data-board-studio>Abrir no EstÃºdio</button><button type="button" class="button" data-board-history>Ver no HistÃ³rico</button></aside></div>`;
     if (!dialog.open) dialog.showModal();
     detail.querySelector('[data-board-close]')?.addEventListener('click', () => dialog.close());
     detail.querySelector('[data-board-status-select]')?.addEventListener('change', (event) => persist(item, { status: event.target.value }));
@@ -331,7 +372,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   document.querySelector('.sidebar .nav')?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-view="contentPanel"]');
     if (!button) return;
-    window.setTimeout(() => { $('#pageTitle').textContent = 'Painel de Conteúdo'; render(); }, 0);
+    window.setTimeout(() => { $('#pageTitle').textContent = 'Painel de ConteÃºdo'; render(); }, 0);
   });
   $('#clientSelect')?.addEventListener('change', render);
   window.addEventListener('devil:data-ready', render);
