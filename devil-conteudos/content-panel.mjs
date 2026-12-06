@@ -237,6 +237,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         profileId: String(item.clientId),
         type: 'stories',
         episode: draft,
+        carryCopyForReview: true,
         title: item.title || draft.theme || 'Stories',
         requestText: item.requestText || draft.objective || '',
       };
