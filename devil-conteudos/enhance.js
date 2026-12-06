@@ -1,5 +1,5 @@
 import {selectProfileKnowledge,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,normalizeStrategyAnalysis,parseStrategyResponsePayload,createStrategyResponseMessage,findLinkedContentSession,normalizeStrategyContentFormat,validateStrategyFileLimits,prepareKnowledgeSyncItems,collectStrategyUsageRows,mergeStrategySessionMessages,selectStrategyRecommendation} from './strategy-intelligence.mjs?v=20261201-strategy-response-v1';
-import {repairLegacyEncodingForDisplay} from './stories-design.mjs?v=20261204-wysiwyg-overlay-v1';
+import {repairLegacyEncodingForDisplay} from './stories-design.mjs?v=20261206-design-recovery-v1';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs?v=20261201-history-index-v1';
 import {mountContentPanel} from './content-panel.mjs?v=20261206-content-panel-v5';
 const $ = s => document.querySelector(s);
@@ -643,7 +643,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
   api.takeStoryAttachments=takeStoryAttachments;
   api.recordEpisode=rememberEpisode;
   mountContentPanel({api,app,save,$,esc});
-  if(!window.__devilStoriesCopyMounted){window.__devilStoriesCopyMounted=true;Promise.all([import('./stories-copy.js?v=20261202-stories-context-v1'),import('./stories-design.mjs?v=20261204-wysiwyg-overlay-v1')]).then(function(modules){window.devilStoriesDesign=modules[1].mountStoriesDesign({api:api,app:app,save:save});modules[0].mountStoriesCopy({api:api,app:app,save:save,$:$})}).catch(function(e){window.__devilStoriesCopyMounted=false;console.error('Stories module unavailable',e)})}
+  if(!window.__devilStoriesCopyMounted){window.__devilStoriesCopyMounted=true;Promise.all([import('./stories-copy.js?v=20261202-stories-context-v1'),import('./stories-design.mjs?v=20261206-design-recovery-v1')]).then(function(modules){window.devilStoriesDesign=modules[1].mountStoriesDesign({api:api,app:app,save:save});modules[0].mountStoriesCopy({api:api,app:app,save:save,$:$})}).catch(function(e){window.__devilStoriesCopyMounted=false;console.error('Stories module unavailable',e)})}
   render();
 }
 
