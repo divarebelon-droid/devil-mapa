@@ -1,6 +1,34 @@
 const DESIGN_VERSION = 1;
 const STORY_W = 1080;
 const STORY_H = 1920;
+const DESIGN_REFERENCE_TIMEOUT_MS = 90000;
+const DESIGN_GENERATION_TIMEOUT_MS = 240000;
+const DESIGN_SYNC_TIMEOUT_MS = 15000;
+
+export async function fetchDesignJson(url, payload, {timeoutMs=DESIGN_GENERATION_TIMEOUT_MS, fetchImpl=globalThis.fetch, timeoutErrorCode='design_request_timeout', timeoutMessage='A solicitação visual demorou mais que o esperado. O resultado pode ainda estar em processamento; a conversa foi preservada.'}={}) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeoutMs);
+  try {
+    const response=await fetchImpl(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',signal:controller.signal,body:JSON.stringify(payload)});
+    let data;
+    try { data=await response.json(); }
+    catch(error) {
+      if(controller.signal.aborted||error?.name==='AbortError')throw error;
+      throw Object.assign(Error('A resposta do serviço visual não chegou completa.'),{status:Number(response.status||0),errorCode:'invalid_design_response',errorStage:'response_parse'});
+    }
+    return {response,data};
+  } catch(error) {
+    if(controller.signal.aborted||error?.name==='AbortError')throw Object.assign(Error(timeoutMessage),{status:0,errorCode:timeoutErrorCode,errorStage:'response_timeout',requestId:String(payload?.requestId||'')});
+    if(error?.errorCode)throw error;
+    throw Object.assign(Error('Não consegui confirmar a resposta do serviço visual. O resultado pode ainda estar em processamento; a conversa foi preservada.'),{status:0,errorCode:'design_request_unknown',errorStage:'request_network',requestId:String(payload?.requestId||'')});
+  } finally { clearTimeout(timer); }
+}
+
+export function withDesignDeadline(promise, timeoutMs, errorCode, message) {
+  let timer;
+  const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error(message),{status:0,errorCode,errorStage:'local_deadline'})),timeoutMs);});
+  return Promise.race([Promise.resolve(promise),deadline]).finally(()=>clearTimeout(timer));
+}
 
 export function repairLegacyEncodingForDisplay(value) {
   let text = String(value ?? '');
@@ -470,11 +498,11 @@ export function mountStoriesDesign({api, app, save}) {
       if(typeof api.syncNow!=='function')return true;
       attachAndSave();
       const expected=String(session.design.updatedAt||'');
-      await api.syncNow();
+      await withDesignDeadline(api.syncNow(),DESIGN_SYNC_TIMEOUT_MS,'design_persistence_timeout','A sincronização do design excedeu o tempo limite.');
       let saved=state()?.storySessions?.[profileId]?.[sessionId];
       if(String(saved?.design?.updatedAt||'')!==expected){
         attachAndSave();
-        await api.syncNow();
+        await withDesignDeadline(api.syncNow(),DESIGN_SYNC_TIMEOUT_MS,'design_persistence_timeout','A sincronização do design excedeu o tempo limite.');
         saved=state()?.storySessions?.[profileId]?.[sessionId];
       }
       if(String(saved?.design?.updatedAt||'')!==expected)throw Error('design_persistence_not_confirmed');
@@ -560,11 +588,13 @@ export function mountStoriesDesign({api, app, save}) {
       const owner=client(); if(String(owner?.id||'')!==String(reference.clientId||''))throw Error('Profile mismatch.');
       reference.analysisStatus='analyzing';save();
       try {
-        const url=await api.getFileUrl(reference.assetId),blob=await(await fetch(url)).blob(),data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});
-        reference.analysisRequestId=reference.analysisRequestId||api.uid();const response=await fetch(api.api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',body:JSON.stringify({action:'analyzeDesign',requestId:reference.analysisRequestId,profileId:String(reference.clientId||''),referenceId:String(reference.id||''),idToken:await api.user.getIdToken(),imageDataUrl:data,context:{analysisType:'design inspiration only',format:'stories',referenceName:reference.customName||reference.name,objective:'Describe composition, photo placement and crop, typography hierarchy, spacing, alignment, color relationships, safe areas and reusable layout logic. Do not copy wording, logo, photos or protected identity.'}})});
-        const out=await response.json();if(!response.ok||!out.ok||!out.review)throw Object.assign(Error(out.error||'Reference analysis failed.'),{status:response.status,errorCode:out.error_code||'design_reference_analysis_failed'});
+        const url=await withDesignDeadline(api.getFileUrl(reference.assetId),30000,'design_reference_file_timeout','A referência visual demorou para carregar. Tente novamente; nenhuma geração foi iniciada.');
+        const blob=await withDesignDeadline(fetch(url).then(response=>{if(!response.ok)throw Error('A referência visual não pôde ser carregada.');return response.blob()}),30000,'design_reference_file_timeout','A referência visual demorou para carregar. Tente novamente; nenhuma geração foi iniciada.');
+        const data=await withDesignDeadline(new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)}),15000,'design_reference_file_timeout','A referência visual não pôde ser preparada. Tente novamente; nenhuma geração foi iniciada.');
+        reference.analysisRequestId=reference.analysisRequestId||api.uid();const idToken=await withDesignDeadline(api.user.getIdToken(),15000,'design_auth_timeout','A autenticação demorou para responder. A sessão de Stories foi preservada.');const payload={action:'analyzeDesign',requestId:reference.analysisRequestId,profileId:String(reference.clientId||''),referenceId:String(reference.id||''),idToken,imageDataUrl:data,context:{analysisType:'design inspiration only',format:'stories',referenceName:reference.customName||reference.name,objective:'Describe composition, photo placement and crop, typography hierarchy, spacing, alignment, color relationships, safe areas and reusable layout logic. Do not copy wording, logo, photos or protected identity.'}};
+        const {response,data:out}=await fetchDesignJson(api.api,payload,{timeoutMs:DESIGN_REFERENCE_TIMEOUT_MS,timeoutErrorCode:'design_reference_timeout',timeoutMessage:'A análise da referência demorou mais que o esperado. Não iniciei uma segunda geração; a solicitação foi preservada para recuperação.'});if(!response.ok||!out.ok||!out.review)throw Object.assign(Error(out.error||'Reference analysis failed.'),{status:response.status,errorCode:out.error_code||'design_reference_analysis_failed'});
         const review=out.review;reference.layoutAnalysis={version:1,summary:String(review.summary||''),legibility:String(review.legibility||''),hierarchy:String(review.hierarchy||''),contrast:String(review.contrast||''),objectiveFit:String(review.objectiveFit||''),actions:Array.isArray(review.actions)?review.actions.map(String):[],analyzedAt:new Date().toISOString()};reference.analysisRequestId='';
-        reference.description=[reference.layoutAnalysis.summary,reference.layoutAnalysis.legibility,reference.layoutAnalysis.hierarchy,reference.layoutAnalysis.contrast,...reference.layoutAnalysis.actions].filter(Boolean).join(' ');reference.analysisStatus='ready';if(out.usage)reference.analysisUsage={model:out.model||'',inputTokens:Number(out.usage.input_tokens||0),outputTokens:Number(out.usage.output_tokens||0),totalTokens:Number(out.usage.total_tokens||0)};save();await api.syncNow();return reference.layoutAnalysis;
+        reference.description=[reference.layoutAnalysis.summary,reference.layoutAnalysis.legibility,reference.layoutAnalysis.hierarchy,reference.layoutAnalysis.contrast,...reference.layoutAnalysis.actions].filter(Boolean).join(' ');reference.analysisStatus='ready';if(out.usage)reference.analysisUsage={model:out.model||'',inputTokens:Number(out.usage.input_tokens||0),outputTokens:Number(out.usage.output_tokens||0),totalTokens:Number(out.usage.total_tokens||0)};save();await withDesignDeadline(api.syncNow(),DESIGN_SYNC_TIMEOUT_MS,'design_persistence_timeout','A sincronização da análise visual excedeu o tempo limite.');return reference.layoutAnalysis;
       } catch(error) {reference.analysisStatus='error';reference.analysisError=String(error.message||'Visual analysis failed').slice(0,180);save();throw error;}
     })().finally(()=>referenceAnalysisTasks.delete(reference.id));referenceAnalysisTasks.set(reference.id,task);return task;
   }
@@ -638,7 +668,7 @@ export function mountStoriesDesign({api, app, save}) {
     const finish=document.createElement('button');finish.type='button';finish.className='button tiny';finish.textContent=session.status==='completed'?'Design finalizado':'Finalizar design';finish.disabled=session.status==='completed';finish.onclick=async()=>{session.status='completed';d.status='completed';session.designCompletedAt=new Date().toISOString();persist(session);await api.syncNow();renderEditor(session);};
     top.append(title, undo, redo, zip, finish); card.append(top);
     const versionRow=document.createElement('div');versionRow.className='devil-design-version';const version=document.createElement('select');version.setAttribute('aria-label','Versões salvas');version.add(new Option('Versões salvas',''));(d.versions||[]).forEach((item,index)=>version.add(new Option((index+1)+'. '+repairLegacyEncodingForDisplay(item.label)+' · '+new Date(item.at).toLocaleString('pt-BR'),item.id)));const restoreVersion=document.createElement('button');restoreVersion.type='button';restoreVersion.className='button tiny';restoreVersion.textContent='Restaurar versão';restoreVersion.disabled=true;version.onchange=()=>{restoreVersion.disabled=!version.value};restoreVersion.onclick=()=>{const item=d.versions.find(entry=>entry.id===version.value);if(!item)return;const current={stories:structuredClone(d.stories),direction:structuredClone(d.direction)};d.undoStack.push({label:'Antes de restaurar versão',...current});d.redoStack=[];d.stories=structuredClone(item.stories);d.direction=structuredClone(item.direction);persist(session);renderEditor(session);};versionRow.append(version,restoreVersion);card.append(versionRow);
-    if(d.status==='generating'||d.status==='error'){const progress=document.createElement('p');progress.className='devil-design-progress';progress.setAttribute('aria-live','polite');progress.textContent=d.status==='generating'?'A Devil está organizando a direção visual e montando seus Stories…':'A etapa visual teve uma falha. Seu progresso continua salvo; use “Tentar novamente” na conversa.';card.append(progress);if(d.status==='generating')return card;}
+    if(d.status==='generating'||d.status==='error'){const progress=document.createElement('p');progress.className='devil-design-progress';progress.setAttribute('aria-live','polite');progress.textContent=d.status==='generating'?'A Devil está organizando a direção visual e montando seus Stories…':d.lastError?d.lastError+' A copy aprovada foi preservada; use “Tentar novamente” na conversa para recuperar a mesma solicitação.':'A etapa visual teve uma falha. Seu progresso continua salvo; use “Tentar novamente” na conversa.';card.append(progress);if(d.status==='generating')return card;}
     if (!story) return card;
     const nav = document.createElement('div'); nav.className = 'devil-design-story-nav';
     d.stories.forEach((part, index) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'button tiny' + (index === d.activeStory ? ' is-active' : ''); b.textContent = 'Story ' + (index + 1); b.onclick = () => { d.activeStory = index; persist(session); renderEditor(session); }; nav.append(b); });
@@ -794,17 +824,17 @@ export function mountStoriesDesign({api, app, save}) {
     try {
       selectDesignGenerationId(d,{force:!!options.force,retry:!!options.retry,createId:api.uid});d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
       d.failedStage='reference_loading';
-      const analysisWasAlreadyPending=reference?.analysisStatus==='analyzing'&&!reference.analysisRequestId;if(reference&&!String(reference.description||'').trim()&&!reference.layoutAnalysis?.version&&!analysisWasAlreadyPending){try{await analyzeReference(reference)}catch(error){console.warn('DEVIL Stories reference analysis skipped; selected image will guide the layout',{profile_id:String(session.profileId||''),reference_id:String(reference.id||''),error_code:String(error.errorCode||'reference_analysis_failed')})}}
+      const analysisWasAlreadyPending=reference?.analysisStatus==='analyzing'&&!reference.analysisRequestId;if(reference&&!String(reference.description||'').trim()&&!reference.layoutAnalysis?.version&&!analysisWasAlreadyPending){try{await analyzeReference(reference)}catch(error){if(['design_reference_timeout','design_request_unknown'].includes(String(error.errorCode||'')))throw error;console.warn('DEVIL Stories reference analysis skipped; selected image will guide the layout',{profile_id:String(session.profileId||''),reference_id:String(reference.id||''),error_code:String(error.errorCode||'reference_analysis_failed')})}}
       d.failedStage='reference_image_loading';
       let images=[];
-      if(reference){const loaded=await api.loadDesignReferenceImages(c,'stories',reference.customName||reference.name||'',reference.id);images=loaded.filter(item=>item.id===reference.id).slice(0,1);if(!images.length)throw Error('Não consegui carregar a referência escolhida.');}
+      if(reference){const loaded=await withDesignDeadline(api.loadDesignReferenceImages(c,'stories',reference.customName||reference.name||'',reference.id),30000,'design_reference_load_timeout','A referência visual demorou para carregar. A copy e a sessão foram preservadas.');images=loaded.filter(item=>item.id===reference.id).slice(0,1);if(!images.length)throw Error('Não consegui carregar a referência escolhida.');}
       const photoLibrary=rankDesignPhotos(photos(session),d.frozenCopy?.stories||[],[d.preferences,requestText].filter(Boolean).join(' '),24).map(item=>({assetId:String(item.id),name:String(item.name||'').slice(0,180),description:String(item.photoDescription||'').slice(0,600),tags:Array.isArray(item.photoTags)?item.photoTags.slice(0,12):[],category:String(item.photoCategory||'').slice(0,100)}));
       const input={client:{id:String(c.id),name:c.name,profile:c.profile||{}},brandIdentity:{colors:c.branding||{},instagramHandle:c.profile?.instagramHandle||''},contentFormat:'stories',storyCount:d.frozenCopy?.stories?.length||0,objective:String(session.creationBrief?.goal||session.objective||d.frozenCopy?.objective||''),stories:(d.frozenCopy?.stories||[]).map(item=>({id:item.id,headline:item.headline||'',text:textOf(item),point:item.point||'',interaction:item.interaction||'',visual:item.visual||''})),photoLibrary,designReferenceImages:images,designPreferences:String([d.preferences,requestText].filter(Boolean).join('\n').slice(0,1200)),requestId:d.generationId};
       const profileContext={profileId:String(c.id),client:{id:String(c.id),name:c.name,profile:c.profile||{},products:c.products||[],services:c.services||[],offers:c.offers||[]}};
       d.failedStage='generation_request';
-      const response=await fetch(api.api,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',body:JSON.stringify({action:'generateDesign',requestId:d.generationId,idToken:await api.user.getIdToken(),profileId:String(c.id),profileContext,contentSessionId:String(session.contentSessionId||session.id),sessionStatus:'ready_for_design',selectedSequenceId:String(session.sequenceId||d.frozenCopy?.sequenceId||''),episode:structuredClone(d.frozenCopy),input})});
+      const idToken=await withDesignDeadline(api.user.getIdToken(),15000,'design_auth_timeout','A autenticação demorou para responder. A sessão de Stories foi preservada.');const payload={action:'generateDesign',requestId:d.generationId,idToken,profileId:String(c.id),profileContext,contentSessionId:String(session.contentSessionId||session.id),sessionStatus:'ready_for_design',selectedSequenceId:String(session.sequenceId||d.frozenCopy?.sequenceId||''),episode:structuredClone(d.frozenCopy),input};
       d.failedStage='generation_response_parse';
-      const result=await response.json();if(!response.ok||!result.ok||!result.design)throw Object.assign(Error(result.error||'Não consegui montar os designs.'),{status:response.status,errorCode:result.error_code||'design_generation_failed'});
+      const {response,data:result}=await fetchDesignJson(api.api,payload,{timeoutMs:DESIGN_GENERATION_TIMEOUT_MS,timeoutErrorCode:'design_generation_timeout',timeoutMessage:'A montagem visual demorou mais que o esperado. O resultado pode ainda estar em processamento; a solicitação foi preservada e não será repetida automaticamente.'});if(!response.ok||!result.ok||!result.design)throw Object.assign(Error(result.error||'Não consegui montar os designs.'),{status:response.status,errorCode:result.error_code||'design_generation_failed'});
       if(reference&&result.design.referenceName&&result.design.referenceName!==reference.name&&result.design.referenceName!==reference.customName)throw Error('A proposta retornou uma referência diferente da que você escolheu.');
     d.failedStage='layout_build';
     const allowedPhotoIds=new Set(photos(session).map(item=>String(item.id)));const designs=layoutStories(d.frozenCopy,result.design,c.branding||{},allowedPhotoIds,reference?{...reference,userPreference:d.preferences||''}:{userPreference:d.preferences||''}).map(story=>({...story,photoAssetId:allowedPhotoIds.has(story.photoAssetId)?story.photoAssetId:''}));if(designs.length!==(d.frozenCopy?.stories||[]).length)throw Error('A proposta não corresponde à quantidade de Stories da copy aprovada.');
@@ -812,8 +842,8 @@ export function mountStoriesDesign({api, app, save}) {
       d.direction=structuredClone(result.design);d.stories=designs;d.generationPending=false;d.status='ready';d.completedAt=new Date().toISOString();d.reference={id:reference?.id||'',name:reference?.customName||reference?.name||'Direção da marca',styleNumber:reference?.styleNumber||null};d.versions=Array.isArray(d.versions)?d.versions:[];d.versions.push({id:api.uid(),label:'Primeira composição',at:new Date().toISOString(),stories:structuredClone(designs),direction:structuredClone(result.design)});
       if(result.usage)d.usage.push({generationId:d.generationId,stage:'stories_design_direction',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),at:new Date().toISOString()});
       session.messages.push({id:api.uid(),role:'assistant',content:'Montei os Stories com a referência e a identidade do seu perfil. A copy aprovada continua preservada; você pode editar cada peça aqui ou me pedir um ajuste pelo mesmo campo de mensagem.',designComponent:'editor'});
-      d.failedStage='';persist(session);renderEditor(session);await api.syncNow();
-    } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage=d.failedStage||'design_direction';persist(session);await api.syncNow().catch(()=>{});throw error;}
+      d.failedStage='';renderEditor(session);try{await withDesignDeadline(persist(session),DESIGN_SYNC_TIMEOUT_MS*2+1000,'design_persistence_timeout','A sincronização do design excedeu o tempo limite.');}catch(error){d.lastError='Os Stories foram montados nesta tela, mas não consegui confirmar a sincronização agora. Mantenha esta sessão aberta; a copy aprovada foi preservada.';d.persistenceWarning=true;showStatus(document.querySelector('[data-design-editor="'+session.id+'"]'),d.lastError);console.warn('DEVIL Stories design persistence unconfirmed',{contentSessionId:session.id,errorCode:String(error.errorCode||'design_persistence_timeout')});}
+    } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage=d.failedStage||'design_direction';const chatStatus=document.querySelector('#storiesChatStatus');if(chatStatus)chatStatus.textContent=d.lastError;persist(session);throw error;}
   }
 
   function interpret(session, message) {

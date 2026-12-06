@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
-import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay,resolveStoryOverlayStops} from './stories-design.mjs';
+import {createDesignState,applyDesignPatch,layoutStories,rankDesignPhotos,createZip,completedRetryReply,selectDesignGenerationId,fetchDesignJson,STORY_FONT_PRESETS,resolveStoryFont,resolveTextBandColor,canvasFontSpec,readableTextColor,applyStoryFontPreset,applyTextBackground,splitTextLayer,positionSplitTextLayers,createOverlayImage,suggestTextLayerY,resolveReferenceStoryStyle,normalizeStoryNarrativeCopy,resolveStoryWeight,resolveStoryLineHeight,measureStoryTextLines,repairLegacyEncodingForDisplay,resolveStoryOverlayStops} from './stories-design.mjs';
 import {STUDIO_NETWORKS,STUDIO_FORMAT_AVAILABILITY,isStudioFormatAvailable} from './studio-navigation.mjs';
 import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStoriesRetry,resolveStoryHistorySessionId,hydrateStoryHistorySession,ensureSavedStoryCopyMessage,createStoryHistoryBaseSession} from './stories-copy.js';
 import {findEncodingProblems} from './encoding-check.mjs';
@@ -79,6 +79,19 @@ test('snapshot design preserves copy and session identity',()=>{
  const copy={sequenceId:'SEQ_X',stories:[{id:'s1',text:'Copy aprovada',point:'Ponto real'}]};
  const design=createDesignState(copy,'session-original');copy.stories[0].text='alterada fora do design';
  assert.equal(design.contentSessionId,'session-original');assert.equal(design.frozenCopy.stories[0].text,'Copy aprovada');
+});
+
+test('design request timeout aborts the browser request without an automatic retry',async()=>{
+ let attempts=0,aborted=false;
+ const pending=fetchDesignJson('/design',{requestId:'design-request-1234567890'},{timeoutMs:5,fetchImpl:(_url,options)=>{attempts++;return new Promise((_resolve,reject)=>options.signal.addEventListener('abort',()=>{aborted=true;reject(new DOMException('Aborted','AbortError'))},{once:true}))}});
+ await assert.rejects(pending,error=>error.errorCode==='design_request_timeout'&&error.errorStage==='response_timeout'&&error.requestId==='design-request-1234567890');
+ assert.equal(attempts,1);assert.equal(aborted,true);
+});
+
+test('retrying an uncertain design keeps its original idempotency key',()=>{
+ const design={generationId:'design-request-1234567890',generationPending:false};let created=0;
+ assert.equal(selectDesignGenerationId(design,{retry:true,createId:()=>{created++;return 'new-design-request'}}),'design-request-1234567890');
+ assert.equal(created,0);assert.equal(design.generationPending,true);
 });
 
 test('legacy encoding repair is display-only and handles single and double mojibake',()=>{
