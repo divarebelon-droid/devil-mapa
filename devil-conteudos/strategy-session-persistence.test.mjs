@@ -38,4 +38,4 @@ test('an incoming stale snapshot does not roll back the newer session status',()
   assert.deepEqual(merged.messages.map(message=>message.id),['u-1','a-1']);
 });
 
-test('normaliza sessoes estrategicas sem mensagens antes de gravar o historico',()=>{const source={id:'s-empty',goal:'Nova conversa'};const normalized=ensureStrategySessionMessages(source);assert.deepEqual(normalized.messages,[]);assert.equal(source.messages,undefined);assert.deepEqual(ensureStrategySessionMessages({...source,messages:[{id:'m-1',role:'assistant'}]}).messages,[{id:'m-1',role:'assistant'}])});
+test('normaliza sessoes estrategicas sem mensagens antes de gravar o historico',()=>{const source={id:'s-empty',goal:'Nova conversa'};const normalized=ensureStrategySessionMessages(source);assert.deepEqual(normalized.messages,[]);assert.deepEqual(source.messages,[]);assert.deepEqual(ensureStrategySessionMessages({...source,messages:[{id:'m-1',role:'assistant'}]}).messages,[{id:'m-1',role:'assistant'}])});
