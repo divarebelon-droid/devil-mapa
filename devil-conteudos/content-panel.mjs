@@ -29,15 +29,41 @@ export function statusFromContentChecklist(checks = {}) {
   return 'to-produce';
 }
 
-function sessionFor(item, state) {
-  const sessions = state?.storySessions?.[item?.clientId] || {};
-  const id = String(item?.sessionId || item?.contentSessionId || '');
-  return (id && sessions[id]) || Object.values(sessions).find((session) => String(session?.id || '') === id) || null;
+export function countContentBoardStatuses(items = [], statusOf = () => 'to-produce') {
+  return Object.fromEntries(STATUS_COLUMNS.map((column) => [column.id, items.filter((item) => statusOf(item) === column.id).length]));
 }
 
-function episodeFor(item, state) {
-  const session = sessionFor(item, state);
-  return item?.episode || session?.episode || session?.finalCopy || session?.design?.frozenCopy || null;
+export function resolveContentBoardSession(item, state) {
+  const sessions = state?.storySessions?.[item?.clientId] || {};
+  const rows = Object.values(sessions);
+  const ids = [item?.sessionId, item?.contentSessionId, item?.storySessionId, item?.linkedContentSessionId].map((value) => String(value || '')).filter(Boolean);
+  return rows.find((session) => ids.includes(String(session?.id || session?.contentSessionId || '')))
+    || rows.find((session) => [session?.episode?.id, session?.finalCopy?.id, session?.design?.frozenCopy?.id].some((id) => String(id || '') === String(item?.id || '')))
+    || null;
+}
+
+export function resolveContentBoardEpisode(item, state) {
+  const session = resolveContentBoardSession(item, state);
+  const candidates = [session?.episode, session?.finalCopy, session?.design?.frozenCopy, item?.episode].filter(Boolean);
+  return candidates.find((episode) => Array.isArray(episode?.stories) && episode.stories.length)
+    || candidates.find((episode) => Array.isArray(episode?.slides) && episode.slides.length)
+    || candidates[0]
+    || null;
+}
+
+export function classifyContentBoardFormat(item, episode, session) {
+  const raw = String(episode?.brief?.contentFormat || episode?.contentFormat || episode?.format || session?.type || item?.contentFormat || '').toLowerCase();
+  if (/story/.test(raw)) return 'stories';
+  if (/reel|short.?video/.test(raw)) return 'reel';
+  if (/carousel|carrossel|slide/.test(raw)) return 'carousel';
+  if (/static|post/.test(raw)) return 'static';
+  if (/live/.test(raw)) return 'live';
+  if (Array.isArray(episode?.slides)) return 'carousel';
+  if (episode?.script || episode?.roteiro) return 'reel';
+  if (Array.isArray(episode?.stories) && session?.type === 'stories') return 'stories';
+  const legacy = String(item?.format || '').toLowerCase();
+  if (/reel|carousel|carrossel|static|post|live/.test(legacy)) return /reel/.test(legacy) ? 'reel' : /carousel|carrossel/.test(legacy) ? 'carousel' : /live/.test(legacy) ? 'live' : 'static';
+  return 'unknown';
 }
 
 function visibleContent(state, clientId) {
@@ -53,7 +79,7 @@ function visibleContent(state, clientId) {
 }
 
 function formatLabel(format) {
-  return ({ stories: 'Stories', reel: 'Reels', carousel: 'Carrossel', static: 'Post estático', live: 'Live' })[format] || 'Conteúdo';
+  return ({ stories: 'Stories', reel: 'Reels', carousel: 'Carrossel', static: 'Post estático', live: 'Live', unknown: 'Formato a identificar' })[format] || 'Conteúdo';
 }
 
 function formatDate(value) {
@@ -61,10 +87,34 @@ function formatDate(value) {
   return date && !Number.isNaN(date.valueOf()) ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(date) : '';
 }
 
-function storyCopy(episode, fallback, esc) {
+function copyBlocks(episode) {
   const stories = Array.isArray(episode?.stories) ? episode.stories : [];
-  if (!stories.length) return `<p class="content-board-copy-fallback">${esc(fallback || 'O roteiro ainda não está disponível neste registro.')}</p>`;
-  return stories.map((story, index) => `<article class="content-board-story"><p class="eyebrow">${esc(story.point || `Parte ${index + 1}`)}</p>${story.headline ? `<h4>${esc(story.headline)}</h4>` : ''}<p>${esc(story.text || '')}</p>${story.interaction?.question ? `<small>Interação: ${esc(story.interaction.question)}</small>` : ''}</article>`).join('');
+  if (stories.length) return { key: 'stories', rows: stories.map((row, index) => ({ label: row.point || `Story ${index + 1}`, headline: row.headline || '', text: row.text || row.copy || '', interaction: row.interaction?.question || '' })) };
+  const slides = Array.isArray(episode?.slides) ? episode.slides : [];
+  if (slides.length) return { key: 'slides', rows: slides.map((row, index) => ({ label: row.point || row.title || `Slide ${index + 1}`, headline: row.headline || row.title || '', text: row.text || row.body || row.copy || '', interaction: '' })) };
+  const parts = Array.isArray(episode?.parts) ? episode.parts : [];
+  if (parts.length) return { key: 'parts', rows: parts.map((row, index) => ({ label: row.point || row.title || `Parte ${index + 1}`, headline: row.headline || row.title || '', text: row.text || row.body || row.copy || '', interaction: '' })) };
+  return { key: 'text', rows: [] };
+}
+
+function fallbackCopy(item, episode) {
+  const objective = String(episode?.objective || item?.requestText || '').trim();
+  const title = String(item?.title || episode?.theme || '').trim();
+  return [episode?.script, episode?.roteiro, episode?.caption, episode?.copy, episode?.text, episode?.body, item?.copy, item?.caption, item?.script, item?.text, item?.summary]
+    .map((value) => String(value || '').trim())
+    .find((value) => value && value !== objective && value !== title) || '';
+}
+
+function episodeWithEdits(item, episode, meta, api) {
+  const copy = episode ? structuredClone(episode) : { id: item.id || api.uid(), clientId: item.clientId, theme: item.title || 'Nova criação', objective: item.requestText || '', brief: {} };
+  const blocks = copyBlocks(copy), edits = meta.copyEdits || {};
+  if (blocks.rows.length && Array.isArray(edits[blocks.key])) {
+    copy[blocks.key] = copy[blocks.key].map((row, index) => ({ ...row, ...edits[blocks.key][index] }));
+  } else if (!blocks.rows.length && typeof meta.copyText === 'string') {
+    const field = ['script', 'roteiro', 'caption', 'copy', 'text', 'body'].find((key) => typeof copy[key] === 'string') || 'caption';
+    copy[field] = meta.copyText;
+  }
+  return copy;
 }
 
 export function mountContentPanel({ api, app, save, $, esc }) {
@@ -74,9 +124,11 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   const detail = $('#contentBoardDetail');
   if (!root || !summary || !dialog || !detail) return;
 
+  document.querySelector('.content-board-cadence')?.remove();
+
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./content-panel.css?v=20261206-content-panel-v1', import.meta.url).href;
+  style.href = new URL('./content-panel.css?v=20261206-content-panel-v3', import.meta.url).href;
   document.head.append(style);
 
   let selectedId = '';
@@ -112,14 +164,79 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     return (app().series || []).find((series) => series.id === seriesId && series.clientId === item.clientId) || null;
   }
 
+  function summaryMarkup(profile, items) {
+    const counts = countContentBoardStatuses(items, statusFor);
+    const chips = STATUS_COLUMNS.map((column) => `<span class="content-board-stat content-board-stat-${column.color}"><i></i>${esc(column.label)}: <strong>${counts[column.id]}</strong></span>`).join('');
+    return `<span class="content-board-profile">Perfil: <strong>${esc(profile.name || profile.profile?.instagramHandle || 'Selecionado')}</strong></span><span class="content-board-stat">${items.length} ${items.length === 1 ? 'criação salva' : 'criações salvas'}</span>${chips}`;
+  }
+
+  function renderCopyEditor(item, episode, meta) {
+    const blocks = copyBlocks(episode);
+    if (blocks.rows.length) {
+      const edits = Array.isArray(meta.copyEdits?.[blocks.key]) ? meta.copyEdits[blocks.key] : [];
+      return blocks.rows.map((row, index) => {
+        const current = { ...row, ...(edits[index] || {}) };
+        return `<article class="content-board-edit-block" data-copy-row="${index}"><p class="eyebrow">${esc(current.label)}</p>${current.headline ? `<label class="field"><span>Gancho / título</span><input data-copy-headline value="${esc(current.headline)}"></label>` : ''}<label class="field"><span>Copy</span><textarea data-copy-text rows="5">${esc(current.text)}</textarea></label>${current.interaction ? `<small>Interação sugerida: ${esc(current.interaction)}</small>` : ''}</article>`;
+      }).join('');
+    }
+    const text = typeof meta.copyText === 'string' ? meta.copyText : fallbackCopy(item, episode);
+    return `${text ? '' : '<p class="content-board-copy-missing">Ainda não encontrei um roteiro salvo nesta tarefa. Você pode escrever a copy aqui ou abrir a tarefa no Estúdio.</p>'}<label class="field"><span>Texto do conteúdo</span><textarea data-copy-text rows="10" placeholder="Escreva ou ajuste o conteúdo aqui...">${esc(text)}</textarea></label>`;
+  }
+
+  function contentText(item, episode, meta) {
+    const blocks = copyBlocks(episode);
+    if (blocks.rows.length) {
+      const edits = Array.isArray(meta.copyEdits?.[blocks.key]) ? meta.copyEdits[blocks.key] : [];
+      return blocks.rows.map((row, index) => {
+        const current = { ...row, ...(edits[index] || {}) };
+        return [current.label, current.headline, current.text].filter(Boolean).join('\n');
+      }).join('\n\n');
+    }
+    return typeof meta.copyText === 'string' ? meta.copyText : fallbackCopy(item, episode);
+  }
+
+  function openInStudio(item, episode, meta) {
+    const session = resolveContentBoardSession(item, app());
+    const draft = episodeWithEdits(item, episode, meta, api);
+    draft.clientId = item.clientId;
+    const format = classifyContentBoardFormat(item, episode, session);
+    if (format !== 'unknown') {
+      draft.brief = { ...(draft.brief || {}), contentFormat: format };
+      const selector = $('#contentFormat');
+      if (selector) selector.value = format;
+    }
+    dialog.close();
+    api.openEpisode(draft);
+  }
+
+  function openInStrategy(item, episode, meta) {
+    const session = resolveContentBoardSession(item, app());
+    const text = $('#strategyText');
+    const reply = $('#strategyReply');
+    const activeConversation = $('#strategyConversation') && !$('#strategyConversation').hidden;
+    const target = activeConversation && reply ? reply : text;
+    const context = [
+      `Quero trabalhar esta tarefa do Painel: ${item.title || episode?.theme || 'Conteúdo'}.`,
+      `Objetivo: ${episode?.objective || item.requestText || 'não registrado'}.`,
+      `Formato: ${formatLabel(classifyContentBoardFormat(item, episode, session))}.`,
+      contentText(item, episode, meta) ? `Copy atual:\n${contentText(item, episode, meta)}` : 'A copy ainda precisa ser escrita.'
+    ].join('\n\n');
+    const profile = $('#strategyProfile');
+    if (profile) { profile.value = item.clientId; profile.dispatchEvent(new Event('change', { bubbles: true })); }
+    if (target) target.value = [target.value.trim(), context].filter(Boolean).join('\n\n---\n\n');
+    dialog.close();
+    $('[data-view="strategyLab"]')?.click();
+    (activeConversation ? reply : text)?.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   function renderCard(item) {
     const state = app();
-    const episode = episodeFor(item, state);
+    const episode = resolveContentBoardEpisode(item, state);
     const status = statusFor(item);
     const checks = metadata(item).checks || {};
     const done = STEP_CHECKS.filter(([key]) => checks[key]).length;
     const objective = episode?.objective || item.requestText || '';
-    const format = episode?.brief?.contentFormat || item.format || 'stories';
+    const format = classifyContentBoardFormat(item, episode, resolveContentBoardSession(item, state));
     return `<button class="content-board-card" type="button" draggable="true" data-board-open="${esc(item.id)}" data-board-item="${esc(item.id)}" aria-label="Abrir ${esc(item.title || episode?.theme || 'conteúdo')}">
       <span class="content-board-card-top"><span class="content-board-format">${esc(formatLabel(format))}</span><span class="content-board-date">${esc(formatDate(item.updatedAt || item.createdAt))}</span></span>
       <strong>${esc(item.title || episode?.theme || 'Conteúdo sem título')}</strong>
@@ -136,14 +253,12 @@ export function mountContentPanel({ api, app, save, $, esc }) {
       return;
     }
     if (!items.length) {
-      summary.innerHTML = `<span class="content-board-profile">Perfil: <strong>${esc(profile.name || profile.profile?.instagramHandle || 'Selecionado')}</strong></span><span>Meta: 5 conteúdos por semana</span>`;
+      summary.innerHTML = summaryMarkup(profile, items);
       root.innerHTML = '<div class="content-board-empty content-board-no-items"><strong>Seu painel está pronto para receber criações.</strong><p>Quando você salvar uma copy no Estúdio, ela aparece aqui com o objetivo e o roteiro organizados para produção.</p><button type="button" class="button primary" data-content-board-studio>Começar no Estúdio</button></div>';
       root.querySelector('[data-content-board-studio]')?.addEventListener('click', () => $('[data-view="studio"]')?.click());
       return;
     }
-    const totals = STATUS_COLUMNS.map((column) => [column, items.filter((item) => statusFor(item) === column.id).length]);
-    const completed = totals.find(([column]) => column.id === 'published')?.[1] || 0;
-    summary.innerHTML = `<span class="content-board-profile">Perfil: <strong>${esc(profile.name || profile.profile?.instagramHandle || 'Selecionado')}</strong></span><span>${items.length} ${items.length === 1 ? 'criação salva' : 'criações salvas'}</span><span>${completed} ${completed === 1 ? 'publicada' : 'publicadas'}</span>`;
+    summary.innerHTML = summaryMarkup(profile, items);
     root.innerHTML = STATUS_COLUMNS.map((column) => {
       const rows = items.filter((item) => statusFor(item) === column.id);
       return `<section class="content-board-column content-board-column-${column.color}" data-board-status="${column.id}" aria-label="${column.label}, ${rows.length} tarefas">
@@ -175,17 +290,18 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     const item = currentRows().items.find((row) => row.id === id);
     if (!item) return;
     selectedId = id;
-    const episode = episodeFor(item, app());
+    const episode = resolveContentBoardEpisode(item, app());
+    const session = resolveContentBoardSession(item, app());
     const meta = metadata(item);
     const series = seriesFor(item, episode);
     const checks = meta.checks || {};
-    const format = episode?.brief?.contentFormat || item.format || 'stories';
+    const format = classifyContentBoardFormat(item, episode, session);
     detail.innerHTML = `<header class="content-board-detail-head"><div><p class="eyebrow">${esc(formatLabel(format))} · ${esc(item.profileName || api.activeClient()?.name || 'Perfil selecionado')}</p><h2 id="contentBoardDialogTitle">${esc(item.title || episode?.theme || 'Conteúdo')}</h2></div><button type="button" class="button tiny" data-board-close aria-label="Fechar tarefa">Fechar</button></header>
       <div class="content-board-detail-layout"><main class="content-board-detail-main">
         <section><p class="eyebrow">OBJETIVO DA CRIAÇÃO</p><p>${esc(episode?.objective || item.requestText || 'Não registrado nesta criação.')}</p></section>
         <section><p class="eyebrow">ESTRATÉGIA E CONTEXTO</p><p>${series ? `Série/campanha: <strong>${esc(series.name || series.title || 'Série ativa')}</strong>` : item.sourceStrategyId ? 'Criação vinculada a uma estratégia salva.' : 'Sem vínculo com uma série ou campanha registrada.'}</p>${episode?.brief?.theme ? `<p>Tema: ${esc(episode.brief.theme)}</p>` : ''}</section>
-        <section><p class="eyebrow">ROTEIRO SALVO</p><div class="content-board-copy">${storyCopy(episode, item.summary, esc)}</div></section>
-      </main><aside class="content-board-detail-side"><label class="field"><span>Etapa de produção</span><select data-board-status-select>${STATUS_COLUMNS.map((column) => `<option value="${column.id}"${statusFor(item) === column.id ? ' selected' : ''}>${column.label}</option>`).join('')}</select></label><section class="content-board-checklist"><p class="eyebrow">CHECKLIST</p>${STEP_CHECKS.map(([key, label]) => `<label><input type="checkbox" data-board-check="${key}"${checks[key] ? ' checked' : ''}><span>${label}</span></label>`).join('')}</section><p class="micro">A etapa e o checklist são salvos junto aos dados desta conta e não alteram a copy original.</p><button type="button" class="button" data-board-history>Ver no Histórico</button></aside></div>`;
+        <section><p class="eyebrow">ROTEIRO / COPY DO CONTEÚDO</p><div class="content-board-copy">${renderCopyEditor(item, episode, meta)}</div><button type="button" class="button primary" data-board-save-copy>Salvar copy</button></section>
+      </main><aside class="content-board-detail-side"><label class="field"><span>Etapa de produção</span><select data-board-status-select>${STATUS_COLUMNS.map((column) => `<option value="${column.id}"${statusFor(item) === column.id ? ' selected' : ''}>${column.label}</option>`).join('')}</select></label><section class="content-board-checklist"><p class="eyebrow">CHECKLIST</p>${STEP_CHECKS.map(([key, label]) => `<label><input type="checkbox" data-board-check="${key}"${checks[key] ? ' checked' : ''}><span>${label}</span></label>`).join('')}</section><p class="micro">A copy editada fica salva nesta tarefa. Você pode continuar o trabalho em qualquer um dos dois ambientes.</p><button type="button" class="button" data-board-strategy>Abrir no Laboratório de Estratégias</button><button type="button" class="button primary" data-board-studio>Abrir no Estúdio</button><button type="button" class="button" data-board-history>Ver no Histórico</button></aside></div>`;
     if (!dialog.open) dialog.showModal();
     detail.querySelector('[data-board-close]')?.addEventListener('click', () => dialog.close());
     detail.querySelector('[data-board-status-select]')?.addEventListener('change', (event) => persist(item, { status: event.target.value }));
@@ -193,6 +309,20 @@ export function mountContentPanel({ api, app, save, $, esc }) {
       const checks = { ...(metadata(item).checks || {}), [input.dataset.boardCheck]: input.checked };
       persist(item, { checks, status: statusFromContentChecklist(checks) });
     }));
+    detail.querySelector('[data-board-save-copy]')?.addEventListener('click', () => {
+      const blocks = copyBlocks(episode);
+      if (blocks.rows.length) {
+        const copyEdits = { ...(metadata(item).copyEdits || {}), [blocks.key]: [...detail.querySelectorAll('[data-copy-row]')].map((row, index) => ({
+          ...(row.querySelector('[data-copy-headline]') ? { headline: row.querySelector('[data-copy-headline]').value } : {}),
+          text: row.querySelector('[data-copy-text]')?.value || ''
+        })) };
+        persist(item, { copyEdits });
+      } else {
+        persist(item, { copyText: detail.querySelector('[data-copy-text]')?.value || '' });
+      }
+    });
+    detail.querySelector('[data-board-studio]')?.addEventListener('click', () => openInStudio(item, episode, metadata(item)));
+    detail.querySelector('[data-board-strategy]')?.addEventListener('click', () => openInStrategy(item, episode, metadata(item)));
     detail.querySelector('[data-board-history]')?.addEventListener('click', () => { dialog.close(); $('[data-view="history"]')?.click(); });
   }
 

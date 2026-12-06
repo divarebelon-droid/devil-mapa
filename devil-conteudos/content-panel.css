@@ -58,3 +58,17 @@
 .content-board-no-items p{max-width:600px;margin:0 0 7px;line-height:1.55}
 @media(max-width:980px){.content-board{grid-template-columns:repeat(5,minmax(220px,1fr))}.content-board-detail-layout{grid-template-columns:minmax(0,1fr) 230px;gap:14px}}
 @media(max-width:680px){.content-board-header{flex-direction:column;align-items:stretch}.content-board-header .button{width:100%}.content-board{grid-template-columns:repeat(5,minmax(235px,1fr));margin-right:-12px}.content-board-cadence{padding:13px}.content-board-dialog{padding:18px;max-height:92vh}.content-board-detail-layout{grid-template-columns:1fr}.content-board-detail-side{grid-row:1}.content-board-detail-head h2{font-size:18px}}
+.content-board-cadence{display:none!important}
+.content-board-stat{display:inline-flex;align-items:center;gap:6px}
+.content-board-stat i{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.75}
+.content-board-stat strong{color:var(--ink,#242220)}
+.content-board-stat-sage{color:#6b8750}.content-board-stat-amber{color:#b47b13}.content-board-stat-violet{color:#8765b1}.content-board-stat-blue{color:#4d7eaa}.content-board-stat-green{color:#558b65}
+.content-board-copy{display:grid;gap:12px}
+.content-board-edit-block{padding:13px;border:1px solid var(--line,#e6e3e0);border-radius:12px;background:var(--panel,#fff)}
+.content-board-edit-block .eyebrow{margin:0 0 8px}
+.content-board-copy .field{display:grid;gap:6px;margin:10px 0;color:var(--ink,#242220)}
+.content-board-copy .field span{font-size:12px;font-weight:700}
+.content-board-copy textarea,.content-board-copy input{width:100%;max-width:100%;border:1px solid var(--line,#ddd);border-radius:9px;background:var(--surface,#fff);color:var(--ink,#242220);padding:10px;font:inherit;line-height:1.55;resize:vertical}
+.content-board-copy textarea{min-height:110px;white-space:pre-wrap}
+.content-board-copy-missing{padding:12px;border-radius:10px;background:var(--panel2,#f5f4f2);color:var(--muted,#777);line-height:1.5}
+.content-board-detail-side>[data-board-strategy],.content-board-detail-side>[data-board-studio]{width:100%;white-space:normal;line-height:1.4}
