@@ -89,7 +89,7 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
   const entry = {
     id, source: String(source || 'unknown'), startedAt: new Date().toISOString(),
     frontendVersion: frontendVersion(), frontendModules: moduleVersions(),
-    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261207-handoff-diagnostics-v4' },
+    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261207-handoff-diagnostics-v5' },
     backendVersion: { state: 'Firebase Realtime Database SDK 13.1.0', copyApi: String(appState.backendVersion || appState.scriptVersion || `${HANDOFF_BACKEND_VERSION} configured; not called by handoff`) },
     taskId: String(taskId || ''), profileId: String(profileId || ''),
     sourceContentSessionId: String(sourceContentSessionId || ''), strategySessionId: String(strategySessionId || ''),
@@ -99,6 +99,19 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     .filter(([key]) => HANDOFF_SAFE_DETAIL_KEYS.has(key))
     .map(([key, value]) => [key, key === 'errorMessage' ? safeHandoffError(value) : typeof value === 'string' ? value.slice(0, 240) : value]));
   let persistenceQueue = Promise.resolve();
+  const persistenceFailure = error => {
+    const message = String(error?.message || error || '');
+    const knownCode = message.match(/\b(?:PERMISSION_DENIED|NETWORK_ERROR|DISCONNECTED|UNAVAILABLE|OPERATION_FAILED|diagnostic_[a-z_]+)\b/i)?.[0] || '';
+    const code = String(error?.code || knownCode || error?.name || 'diagnostic_store_failed').slice(0, 80);
+    entry.persistence = 'local_only_remote_failed';
+    entry.persistenceErrorCode = code;
+    entry.persistenceException = { name: String(error?.name || 'Error').slice(0, 80), code, message: safeHandoffError(error), stack: safeStack(error) };
+    const now = Date.now(), previous = entry._lastStageAt || Date.parse(entry.startedAt);
+    entry.stages.push({ at: new Date(now).toISOString(), elapsedMs: Math.max(0, now - previous), name: 'diagnostic_persistence_failed', errorName: entry.persistenceException.name, errorCode: code, errorMessage: entry.persistenceException.message });
+    entry._lastStageAt = now;
+    if (entry.stages.length > 32) entry.stages = entry.stages.slice(-32);
+    persistLocal();
+  };
   const persistLocal = () => {
     if (!admin) return;
     try {
@@ -118,10 +131,16 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     persistenceQueue = persistenceQueue.catch(() => {}).then(() => write(snapshot)).then(() => {
       entry.persistence = 'local_and_remote'; persistLocal();
       return final ? write(structuredClone(entry)) : undefined;
-    }).catch(error => {
-      entry.persistence = 'local_only_remote_failed';
-      entry.persistenceErrorCode = String(error?.code || error?.name || 'diagnostic_store_failed').slice(0, 80);
-      persistLocal();
+    }).catch(async error => {
+      persistenceFailure(error);
+      if (final) {
+        try {
+          await write(structuredClone(entry));
+          entry.persistence = 'local_and_remote';
+          delete entry.persistenceException;
+          persistLocal();
+        } catch (retryError) { persistenceFailure(retryError); }
+      }
     });
   };
   const stage = (name, details = {}) => {
@@ -167,7 +186,20 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     const recent = document.createElement('button');
     recent.type = 'button'; recent.className = 'button tiny'; recent.textContent = 'Carregar registros persistidos';
     recent.onclick = async () => { recent.disabled = true; try { const rows = await api?.loadAdminHandoffDiagnostics?.(); report.textContent = JSON.stringify(rows || [], null, 2); } catch (error) { report.textContent = JSON.stringify({ errorCode: String(error?.code || error?.name || 'diagnostic_read_failed') }, null, 2); } finally { recent.disabled = false; } };
-    details.append(summary, recent, report);
+    const controlled = document.createElement('button');
+    controlled.type = 'button'; controlled.className = 'button tiny'; controlled.textContent = 'Registrar falha controlada';
+    controlled.onclick = async () => {
+      controlled.disabled = true;
+      const test = createHandoffDiagnostic({ api, source: 'controlled-diagnostic-failure-test' });
+      const error = Object.assign(new Error('Controlled diagnostic failure test'), { code: 'controlled_test_failure' });
+      test.stage('controlled_test_started', { ok: true, runtimeVersion: test.entry.frontendVersion });
+      test.stage('controlled_failure_injected', { ok: false, errorName: error.name, errorCode: error.code, errorMessage: error.message });
+      test.finish('controlled_failure_recorded', error);
+      await test.flush();
+      report.textContent = JSON.stringify({ controlledFailureDiagnosticId: test.id, persistence: test.entry.persistence, exception: test.entry.exception, persistenceException: test.entry.persistenceException || null, stages: test.entry.stages }, null, 2);
+      controlled.disabled = false;
+    };
+    details.append(summary, recent, controlled, report);
     host.append(details);
   };
   return { id, enabled: admin, entry, stage, identify, finish, flush, show };
