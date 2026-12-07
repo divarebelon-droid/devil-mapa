@@ -57,24 +57,6 @@
   font-size: 15px;
 }
 
-.strategy-workspace .strategy-recommendation-action {
-  display: inline-flex;
-  min-height: 46px;
-  align-items: center;
-  justify-content: center;
-  margin-top: 10px;
-  padding: 11px 18px;
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.35;
-  white-space: normal;
-  text-align: center;
-}
-
 .strategy-workspace #strategyToContent {
   min-height: 46px;
   padding: 11px 18px;
@@ -165,7 +147,6 @@
     border-top: 0;
   }
 
-  .strategy-workspace .strategy-recommendation-action,
   .strategy-workspace #strategyToContent,
   .strategy-workspace #strategySend {
     width: 100%;
