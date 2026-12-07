@@ -7,8 +7,9 @@ import {recoverOrphanedStoriesRequest,shouldRenderStoriesRetry,clearAnsweredStor
 import {findEncodingProblems} from './encoding-check.mjs';
 import {rankRelevantKnowledge,selectProfileKnowledge,mergeConversationLocalState,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,findLinkedContentSession,normalizeStrategyAnalysis,normalizeStrategyContentFormat,validateStrategyFileLimits,splitKnowledgeChunks,prepareKnowledgeSyncItems,collectStrategyUsageRows} from './strategy-intelligence.mjs';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs';
+import {DEVIL_STORIES_COLLECTION_01,composeOfficialStory,getOfficialStoryTemplate,recommendOfficialStoryTemplate,storyTemplateThumbnail,isDevilStoriesCollectionEnabled} from './stories-collection.mjs';
 
-const strategyBackendSource=new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url);
+const strategyBackendSource=[new URL('../../../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url),new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url)].find(url=>existsSync(url));
 test('studio navigation exposes all networks and enables only Instagram Stories',()=>{
  assert.deepEqual(STUDIO_NETWORKS.map(item=>item.id),['instagram','tiktok','youtube','linkedin']);
  assert.deepEqual(STUDIO_NETWORKS.map(item=>item.formats.length),[5,3,4,4]);
@@ -453,3 +454,114 @@ test('strategy attachments validate the documented per-type and combined size li
 
 
 test('strategy recommendations route to supported Studio formats without changing Stories',()=>{assert.equal(normalizeStrategyContentFormat('Stories'), 'stories');assert.equal(normalizeStrategyContentFormat('Roteiro de Reels'),'reel');assert.equal(normalizeStrategyContentFormat('Carrossel'),'carousel');assert.equal(normalizeStrategyContentFormat('Post estático'),'static');assert.equal(normalizeStrategyContentFormat('Aula ao vivo'),'live');assert.equal(normalizeStrategyContentFormat('Formato indefinido'),'')});
+
+test('official Stories collection exposes three independent 9:16 composition matrices',()=>{
+ assert.equal(DEVIL_STORIES_COLLECTION_01.id,'DEVIL_STORIES_COLLECTION_01');assert.equal(DEVIL_STORIES_COLLECTION_01.width,1080);assert.equal(DEVIL_STORIES_COLLECTION_01.height,1920);
+ assert.deepEqual(DEVIL_STORIES_COLLECTION_01.templates.map(item=>item.id),['DS_001','DS_002','DS_003']);
+ assert.ok(DEVIL_STORIES_COLLECTION_01.templates.every(item=>item.variants.length===1));
+ assert.equal(getOfficialStoryTemplate('DS_001').photoMode,'full-bleed');assert.equal(getOfficialStoryTemplate('DS_002').photoMode,'editorial-frame');assert.equal(getOfficialStoryTemplate('DS_003').photoMode,'none');
+});
+
+test('manual official model locks composition and preserves approved copy and interactions',()=>{
+ const copy={sequenceId:'SEQ_APPROVED',theme:'Backstage',stories:[{id:'s1',headline:'Headline approved',text:'Approved text stays exactly the same.',point:'Start',interaction:'Native poll'},{id:'s2',headline:'',text:'This conclusion also stays intact.',point:'Decision'}]};
+ const before=structuredClone(copy),direction={templateId:'DS_003',photoAssignments:[{storyIndex:0,assetId:'other-profile-photo'}]};
+ const stories=composeOfficialStory(copy,direction,{primary:'#3a2854',secondary:'#241a33',text:'#fff7ee',fontFamily:'Satoshi'},new Set(['profile-photo']),{templateId:'DS_001'});
+ assert.equal(stories.length,2);assert.ok(stories.every(item=>item.templateId==='DS_001'));assert.deepEqual(stories.map(item=>item.templateVariant),['lifestyle-overlay','lifestyle-overlay']);
+ assert.deepEqual(stories.map(item=>[item.originalHeadline,item.originalText]),copy.stories.map(item=>[item.headline,item.text]));assert.deepEqual(copy,before);
+ assert.equal(stories[0].interaction,'Native poll');assert.equal(stories[0].layers[0].backgroundMode,'solid');assert.equal(stories[0].layers[0].backgroundColor,'#241a33');assert.equal(stories[0].layers[1].backgroundColor,'#f6f3ed');
+ assert.equal(stories[0].photoAssetId,'');assert.equal(stories[0].collectionId,'DEVIL_STORIES_COLLECTION_01');
+});
+
+test('Editorial uses a cropped profile photo frame and Statement stays typographic',()=>{
+ const copy={theme:'Analysis',stories:[{id:'s1',headline:'Read the signals in context',text:'A metric gains meaning when you observe the full journey.',point:'Upper point'},{id:'s2',headline:'A clear opinion',text:'A short statement to open the discussion.',point:'Provocative point'}]};
+ const photos=new Set(['profile-photo']);const editorial=composeOfficialStory(copy,{photoAssignments:[{storyIndex:0,assetId:'profile-photo'}]},{primary:'#d8bd8b',secondary:'#24222b',background:'#faf8f2',text:'#17151a'},photos,{templateId:'DS_002'});
+ assert.equal(editorial[0].templateId,'DS_002');assert.equal(editorial[0].overlays[0].fit,'cover');assert.ok(editorial[0].overlays[0].height>0);assert.equal(editorial[0].background,'#faf8f2');
+ const statement=composeOfficialStory(copy,{photoAssignments:[{storyIndex:0,assetId:'profile-photo'}]},{primary:'#562c72',text:'#fff'},photos,{templateId:'DS_003'});
+ assert.equal(statement[0].photoAssetId,'');assert.equal(statement[0].overlays.length,0);assert.equal(statement[0].background,'#562c72');assert.ok(statement[0].decorations.some(item=>item.type==='rule'));
+});
+
+test('official template layer and photo coordinates stay inside the 9:16 canvas across variants',()=>{
+ const copy={stories:Array.from({length:9},(_,index)=>({id:`s${index+1}`,headline:'Gancho aprovado',text:'Texto aprovado para validar margens e posição.'}))};
+ for(const templateId of ['DS_001','DS_002','DS_003']){
+  const stories=composeOfficialStory(copy,{photoAssignments:copy.stories.map((_,storyIndex)=>({storyIndex,assetId:'profile-photo'}))},{primary:'#d1a8ff',secondary:'#241a33',background:'#fff8f1',text:'#fff8f1'},new Set(['profile-photo']),{templateId});
+  for(const story of stories){for(const layer of story.layers){assert.ok(layer.x-layer.width/2>=0,`${templateId}/${layer.id} starts left of canvas`);assert.ok(layer.x+layer.width/2<=100,`${templateId}/${layer.id} ends right of canvas`)}for(const photo of story.overlays){assert.ok(photo.x-photo.width/2>=0&&photo.y-photo.height/2>=0);assert.ok(photo.x+photo.width/2<=100,`${templateId} photo ends right of canvas`);assert.ok(photo.y+photo.height/2<=100,`${templateId} photo ends below canvas`)}}
+ }
+});
+
+test('official proportions remain fixed and long type shrinks without changing approved copy',()=>{
+ const phrase='An approved statement headline with enough words to make the type fitting rule engage without replacing the text';
+ const copy={stories:[{id:'s1',headline:phrase,text:phrase}]};
+ const statement=composeOfficialStory(copy,{}, {primary:'#d1a8ff',secondary:'#241a33',text:'#fff8f1'},new Set(),{templateId:'DS_003'})[0];
+ assert.equal(statement.templateVariant,'statement-left');assert.equal(statement.layers[0].x,50);assert.equal(statement.layers[0].width,84);assert.ok(statement.layers[0].fontSize<94);assert.ok(statement.layers[0].fontSize>=64);assert.equal(statement.layers[0].text,phrase);assert.equal(statement.layers[1].text,phrase);
+ const editorial=composeOfficialStory(copy,{photoAssignments:[{storyIndex:0,assetId:'profile-photo'}]},{background:'#fff8f1',secondary:'#241a33'},new Set(['profile-photo']),{templateId:'DS_002'})[0];
+ assert.equal(editorial.templateVariant,'editorial-page');assert.equal(editorial.overlays[0].x,50);assert.equal(editorial.overlays[0].y,47.5);assert.equal(editorial.overlays[0].width,82);assert.equal(editorial.overlays[0].height,31);assert.ok(editorial.layers.every(layer=>layer.x===50&&layer.width===82));
+});
+
+test('visual copy splitting preserves every approved character and adds no label text',()=>{
+ const text='A client asks about prospecting. I answer with the exact approved copy, split across the title and supporting block without adding a phrase.';
+ for(const templateId of ['DS_001','DS_002','DS_003']){
+  const story=composeOfficialStory({stories:[{id:'s1',text}]},{},{primary:'#d1a8ff',secondary:'#241a33',background:'#fff8f1',text:'#fff8f1'},new Set(),{templateId})[0];
+  assert.equal(story.layers.map(layer=>layer.text).join(''),text);assert.equal(story.originalText,text);assert.ok(!story.layers.some(layer=>/Story 1|Lifestyle|Editorial|Statement|DS_00/.test(layer.text)));
+ }
+});
+
+test('automatic collection recommendation is deterministic and miniatures are real SVGs',()=>{
+ assert.equal(recommendOfficialStoryTemplate({theme:'Rotina de bastidores',stories:[{text:'Um dia real de trabalho'}]}),'DS_001');
+ assert.equal(recommendOfficialStoryTemplate({theme:'Metodo de analise e estrategia',stories:[{text:'Veja como funciona'}]}),'DS_002');
+ assert.equal(recommendOfficialStoryTemplate({theme:'Opiniao provocativa',stories:[{text:'Pare de repetir isso.'}]}),'DS_003');
+ for(const template of DEVIL_STORIES_COLLECTION_01.templates){const svg=storyTemplateThumbnail(template.id,{primary:'#563176',secondary:'#19151e',text:'#fff'});assert.match(svg,/^<svg/);assert.match(svg,/viewBox="0 0 108 192"/)}assert.match(storyTemplateThumbnail('DS_002',{primary:'#563176'}),/#563176/);assert.match(storyTemplateThumbnail('DS_003',{primary:'#563176'}),/#563176/)
+});
+
+
+test('official Stories backend contract is strict, profile-photo scoped and bypasses inspiration refs',()=>{
+ if(!strategyBackendSource)return;
+ const source=readFileSync(strategyBackendSource,'utf8');
+ assert.match(source,/collection=input\.contentFormat==='stories'[\s\S]{0,180}DEVIL_STORIES_COLLECTION_01/);
+ assert.match(source,/recommendedTemplateId:\{type:'string',enum:selectedTemplate==='auto'\?allowedTemplates:\[selectedTemplate\]\}/);
+ assert.match(source,/if\(collection\)\{if\(allowedTemplates\.indexOf\(String\(result\.recommendedTemplateId/);
+ assert.match(source,/refs=collection\?\[\]/);
+ assert.match(source,/Never mix profiles/);
+ assert.match(source,/Do not refer to, request, load, or infer any design-bank inspiration images/);
+ assert.match(source,/photoAssignments:\{type:'array',minItems:stories\.length,maxItems:stories\.length/);
+ assert.match(source,/design:collection\?\{recommendedTemplateId:String\(result\.recommendedTemplateId\)/);
+});
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+
+const root=path.dirname(fileURLToPath(import.meta.url));
+
+test('main Stories generation uses official models and never loads inspiration references',()=>{
+ const source=readFileSync(path.join(root,'stories-design.mjs'),'utf8');
+ const start=source.slice(source.indexOf('  async function start('),source.indexOf('  function interpret('));
+ assert.match(start,/officialCollection/);assert.match(start,/selectedTemplateId/);assert.match(start,/composeOfficialStory/);
+ assert.doesNotMatch(start,/analyzeReference\(|loadDesignReferenceImages|designReferenceImages/);
+ assert.match(source,/dataset\.storyTemplate/);assert.match(source,/storyTemplateThumbnail/);
+});
+
+test('editorial photo crop and collection rules are rasterized using the same 1080x1920 canvas',()=>{
+ const source=readFileSync(path.join(root,'stories-design.mjs'),'utf8');
+ const stage=source.slice(source.indexOf('  function buildEditorCard('),source.indexOf('  function renderEditor('));
+ const raster=source.slice(source.indexOf('  async function rasterize('),source.indexOf('  async function exportOne('));
+ assert.match(stage,/objectFit:overlay\.fit==='cover'\?'cover':'contain'/);
+ assert.match(stage,/devil-design-decoration/);
+ assert.match(raster,/canvas\.width=STORY_W;canvas\.height=STORY_H/);
+ assert.match(raster,/overlay\.fit==='cover'&&overlay\.height/);
+ assert.match(raster,/story\.decorations\|\|\[\]/);
+ assert.match(raster,/ctx\.drawImage\(image,sx,sy,sw,sh,cx-width\/2,cy-height\/2,width,height\)/);
+});
+
+test('official Stories collection is limited to the administrative Aline profile',()=>{
+ assert.equal(isDevilStoriesCollectionEnabled({email:'divarebel.on@gmail.com'},{id:'aline-1',name:'Aline'}),true);
+ assert.equal(isDevilStoriesCollectionEnabled({email:'divarebel.on@gmail.com'},{id:'customer-1',name:'Cliente Teste'}),false);
+ assert.equal(isDevilStoriesCollectionEnabled({email:'cliente@example.com'},{id:'aline-1',name:'Aline'}),false);
+ assert.equal(isDevilStoriesCollectionEnabled({email:'divarebel.on@gmail.com'},{id:'customer-2',profile:{instagramHandle:'@divarebel.on'}}),true);
+});
+
+test('Design bank menu entry is removed while History and legacy design stay available',()=>{
+ const enhance=readFileSync(path.join(root,'enhance.js'),'utf8');
+ assert.doesNotMatch(enhance,/nav\.insertAdjacentHTML\('beforeend','<button data-view="designBank"/);
+ assert.match(enhance,/\['BIBLIOTECA',\['history'\]\]/);
+ assert.match(enhance,/if\(v==='designBank'\)/);
+ assert.match(enhance,/stories-design-legacy\.mjs/);
+ assert.match(enhance,/isDevilStoriesCollectionEnabled\(api\.user,profile\|\|\{\}\)/);
+});
