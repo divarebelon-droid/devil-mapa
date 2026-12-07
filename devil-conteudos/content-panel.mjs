@@ -1,3 +1,5 @@
+import { contentHandoffKey } from './content-handoff.mjs';
+
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
   { id: 'in-progress', label: 'Em produção', color: 'amber' },
@@ -243,12 +245,21 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         id: String(session?.id || item.sessionId || item.contentSessionId || item.id),
         userId: String(api.user?.uid || session?.userId || ''),
         profileId: String(item.clientId),
+        sourceTaskId: String(item.id || item.sessionId || item.contentSessionId || ''),
+        sourceContentSessionId: String(session?.id || item.sessionId || item.contentSessionId || ''),
+        format: 'stories',
         type: 'stories',
         episode: draft,
         carryCopyForReview: true,
         title: item.title || draft.theme || 'Stories',
         requestText: item.requestText || draft.objective || '',
       };
+      sourceSession.handoffKey = contentHandoffKey({
+        userId: sourceSession.userId,
+        profileId: sourceSession.profileId,
+        taskId: sourceSession.sourceTaskId,
+        sourceContentSessionId: sourceSession.sourceContentSessionId,
+      });
       let opened = false;
       try {
         opened = !!(await window.devilStories?.startHistoryBase?.({ sourceSession, profileId: item.clientId }));
@@ -285,14 +296,29 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   function openInStrategy(item, episode, meta) {
     const session = resolveContentBoardSession(item, app());
+    const format = classifyContentBoardFormat(item, episode, session);
+    const draft = episodeWithEdits(item, episode, meta, api);
+    draft.clientId = String(item.clientId || '');
     const context = [
       `Quero trabalhar esta tarefa do Painel: ${item.title || episode?.theme || 'Conteúdo'}.`,
       `Objetivo: ${episode?.objective || item.requestText || 'não registrado'}.`,
       `Formato: ${formatLabel(classifyContentBoardFormat(item, episode, session))}.`,
       contentText(item, episode, meta) ? `Copy atual:\n${contentText(item, episode, meta)}` : 'A copy ainda precisa ser escrita.'
     ].join('\n\n');
+    const sourceContent = format === 'stories' && Array.isArray(draft.stories) && draft.stories.length
+      ? {
+          taskId: String(item.id || item.sessionId || item.contentSessionId || ''),
+          sourceContentSessionId: String(session?.id || item.sessionId || item.contentSessionId || ''),
+          userId: String(api.user?.uid || session?.userId || ''),
+          profileId: String(item.clientId || ''),
+          format: 'stories',
+          title: String(item.title || draft.theme || 'Stories'),
+          objective: String(draft.objective || item.requestText || ''),
+          episode: draft,
+        }
+      : null;
     dialog.close();
-    const opened = window.devilStrategist?.startTaskConversation?.({ profileId: item.clientId, prompt: context, title: item.title || episode?.theme || 'Conteúdo' });
+    const opened = window.devilStrategist?.startTaskConversation?.({ profileId: item.clientId, prompt: context, title: item.title || episode?.theme || 'Conteúdo', sourceContent });
     if (!opened) {
       const status = $('#saveStatus');
       if (status) status.textContent = 'Não consegui abrir uma conversa estratégica nova. A tarefa continua salva no painel.';
@@ -415,5 +441,6 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   window.addEventListener('devil:design-approved', render);
   render();
 }
+
 
 

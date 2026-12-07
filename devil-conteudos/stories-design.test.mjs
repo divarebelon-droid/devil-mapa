@@ -8,6 +8,26 @@ import {findEncodingProblems} from './encoding-check.mjs';
 import {rankRelevantKnowledge,selectProfileKnowledge,mergeConversationLocalState,calculateScenario,buildStrategyHistoryBase,canApproveKnowledge,saveKnowledgeRevision,mergeStrategyAttachmentResults,findLinkedContentSession,normalizeStrategyAnalysis,normalizeStrategyContentFormat,validateStrategyFileLimits,splitKnowledgeChunks,prepareKnowledgeSyncItems,collectStrategyUsageRows} from './strategy-intelligence.mjs';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs';
 import {DEVIL_STORIES_COLLECTION_01,composeOfficialStory,getOfficialStoryTemplate,recommendOfficialStoryTemplate,storyTemplateThumbnail,isDevilStoriesCollectionEnabled} from './stories-collection.mjs';
+import {contentHandoffKey,normaliseStorySource,recoverLegacyStorySource} from './content-handoff.mjs';
+
+test('content handoff validates ownership and preserves the complete Stories copy',()=>{
+ const episode={theme:'Tarefa real',objective:'Demonstrar um resultado',sequenceId:'SEQ_013',stories:[{point:'Ponto de Partida',text:'Copy aprovada 1'},{point:'Decisão',text:'Copy aprovada 2'}]};
+ const source={taskId:'task-1',sourceContentSessionId:'story-1',userId:'user-1',profileId:'profile-1',format:'stories',title:'Tarefa real',objective:episode.objective,episode};
+ const valid=normaliseStorySource(source,{profileId:'profile-1',userId:'user-1'});
+ assert.equal(valid.episode.stories.length,2);assert.equal(valid.episode.sequenceId,'SEQ_013');assert.notEqual(valid.episode,episode);
+ assert.equal(normaliseStorySource(source,{profileId:'profile-2',userId:'user-1'}),null);
+ assert.equal(normaliseStorySource({...source,episode:{...episode,stories:[{text:' '}] }},{profileId:'profile-1',userId:'user-1'}),null);
+ assert.equal(contentHandoffKey({userId:'user-1',profileId:'profile-1',taskId:'task-1',sourceContentSessionId:'story-1',strategySessionId:'strategy-1'}),'user-1::profile-1::task-1::story-1::strategy-1');
+});
+
+test('legacy strategy handoff recovers only a complete matching task copy for the same profile',()=>{
+ const episode={theme:'Tarefa real',objective:'Demonstrar um resultado',sequenceId:'SEQ_013',stories:[{text:'Primeiro texto'},{text:'Segundo texto'}]};
+ const strategySession={id:'strategy-1',userId:'user-1',profileId:'profile-1',messages:[{role:'user',content:'Quero trabalhar esta tarefa do Painel: Tarefa real.\n\nObjetivo: Demonstrar um resultado.\n\nFormato: Stories.\n\nCopy atual:\nPrimeiro texto\n\nSegundo texto'}]};
+ const recovered=recoverLegacyStorySource({strategySession,storySessions:{one:{id:'story-1',userId:'user-1',profileId:'profile-1',type:'stories',status:'ready_for_design',episode}},history:[{kind:'content',clientId:'profile-1',contentSessionId:'story-1',id:'task-1'}],profileId:'profile-1',userId:'user-1'});
+ assert.equal(recovered.taskId,'task-1');assert.equal(recovered.sourceContentSessionId,'story-1');assert.equal(recovered.episode.stories.length,2);
+ assert.equal(recoverLegacyStorySource({strategySession,storySessions:{one:{id:'story-1',userId:'user-2',profileId:'profile-1',type:'stories',status:'ready_for_design',episode}},profileId:'profile-1',userId:'user-1'}),null);
+ assert.equal(recoverLegacyStorySource({strategySession,storySessions:{one:{id:'story-1',userId:'user-1',profileId:'profile-1',type:'stories',status:'draft_copy',episode:{...episode,stories:[]}}},profileId:'profile-1',userId:'user-1'}),null);
+});
 
 const strategyBackendSource=[new URL('../../../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url),new URL('../../DEVIL_STORIES/copy-api/Code.gs',import.meta.url)].find(url=>existsSync(url));
 test('studio navigation exposes all networks and enables only Instagram Stories',()=>{
@@ -565,3 +585,4 @@ test('Design bank menu entry is removed while History and legacy design stay ava
  assert.match(enhance,/stories-design-legacy\.mjs/);
  assert.match(enhance,/isDevilStoriesCollectionEnabled\(api\.user,profile\|\|\{\}\)/);
 });
+
