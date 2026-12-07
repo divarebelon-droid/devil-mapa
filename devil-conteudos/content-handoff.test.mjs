@@ -42,6 +42,29 @@ test('non-admin handoff trace is inert', () => {
   assert.equal(memory.size, 0);
 });
 
+test('diagnostic persistence failures retain a safe backend error code locally', async () => {
+  const memory = new Map();
+  globalThis.localStorage = {
+    getItem: key => memory.get(key) || null,
+    setItem: (key, value) => memory.set(key, value)
+  };
+  globalThis.window = {};
+  globalThis.document = { scripts: [] };
+  const diagnostic = createHandoffDiagnostic({
+    api: {
+      user: { email: 'divarebel.on@gmail.com' }, app: {},
+      persistAdminHandoffDiagnostic: async () => { throw Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED' }); }
+    },
+    source: 'panel-to-studio'
+  });
+  diagnostic.stage('click_event_received');
+  diagnostic.finish('opened');
+  await diagnostic.flush();
+  const saved = JSON.parse(memory.get('devil.admin.handoff-diagnostics.v2'))[0];
+  assert.equal(saved.persistence, 'local_only_remote_failed');
+  assert.equal(saved.persistenceErrorCode, 'PERMISSION_DENIED');
+});
+
 test('Stories readiness requires visible Studio, matching identity, rendered copy, and strategy context', async () => {
   const view = { hidden: false, classList: { contains: name => name === 'active' }, getClientRects: () => [1] };
   const visible = { hidden: false, getClientRects: () => [1] };
