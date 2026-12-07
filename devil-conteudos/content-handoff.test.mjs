@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandoffDiagnostic, waitForStoriesStudio } from './content-handoff.mjs';
+import { createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, waitForStoriesStudio } from './content-handoff.mjs';
 
-test('admin handoff trace is bounded, versioned, and excludes unapproved fields and secrets', () => {
+test('admin handoff trace persists remotely and locally without copies, credentials, or raw exceptions', async () => {
   const memory = new Map();
+  const remote = [];
   globalThis.localStorage = {
     getItem: key => memory.get(key) || null,
     setItem: (key, value) => memory.set(key, value)
@@ -11,18 +12,22 @@ test('admin handoff trace is bounded, versioned, and excludes unapproved fields 
   globalThis.window = {};
   globalThis.document = { scripts: [{ src: 'https://example.test/enhance.js?v=handoff-test' }] };
   const diagnostic = createHandoffDiagnostic({
-    api: { user: { email: 'divarebel.on@gmail.com' }, app: {} },
+    api: { user: { email: 'divarebel.on@gmail.com' }, app: {}, persistAdminHandoffDiagnostic: async entry => { remote.push(structuredClone(entry)); return true; } },
     source: 'panel-to-studio', taskId: 'task-1', profileId: 'profile-1'
   });
   diagnostic.stage('copy_ready', { hasCopy: true, storyCount: 7, privateCopy: 'must not be stored' });
-  diagnostic.finish('failed', new Error('Bearer secret sk-abcdefghijklmnop divarebel.on@gmail.com https://private.test/path idToken=supersecretpayload'));
-  const saved = JSON.parse(memory.get('devil.admin.handoff-diagnostics.v1'))[0];
+  diagnostic.finish('failed', Object.assign(new Error('Bearer secret sk-abcdefghijklmnop divarebel.on@gmail.com https://private.test/path idToken=supersecretpayload'), { code: 'module_not_ready' }));
+  await diagnostic.flush();
+  const saved = JSON.parse(memory.get('devil.admin.handoff-diagnostics.v2'))[0];
   assert.equal(saved.frontendVersion, 'handoff-test');
-  assert.equal(saved.backendVersion, 'v176');
+  assert.equal(saved.backendVersion.copyApi, 'v176 configured; not called by handoff');
   assert.equal(saved.stages[0].storyCount, 7);
   assert.equal('privateCopy' in saved.stages[0], false);
-  assert.match(saved.exception.message, /\[redacted\]/);
+  assert.match(saved.exception.message, /withheld/);
   assert.doesNotMatch(JSON.stringify(saved), /secret|divarebel\.on@gmail\.com|private\.test|supersecretpayload/);
+  assert.equal(remote.at(-1).result, 'failed');
+  assert.equal(remote.at(-1).persistence, 'local_and_remote');
+  assert.equal(diagnostic.entry.persistence, 'local_and_remote');
 });
 
 test('non-admin handoff trace is inert', () => {
@@ -37,19 +42,21 @@ test('non-admin handoff trace is inert', () => {
   assert.equal(memory.size, 0);
 });
 
-test('Stories readiness requires visible Studio, matching identity, and exact copy', async () => {
+test('Stories readiness requires visible Studio, matching identity, rendered copy, and strategy context', async () => {
   const view = { hidden: false, classList: { contains: name => name === 'active' }, getClientRects: () => [1] };
   const visible = { hidden: false, getClientRects: () => [1] };
   const composer = { disabled: false, getClientRects: () => [1] };
   const texts = ['Story one', 'Story two'];
   const session = {
     id: 'session-1', profileId: 'profile-1', userId: 'user-1', sourceTaskId: 'task-1', sourceStrategyId: 'strategy-1',
+    strategyContext: 'Recommendation context',
+    messages: [{ sourceStrategyId: 'strategy-1' }],
     episode: { stories: texts.map(text => ({ text })) }
   };
   const selectors = {
     '#view-studio': view,
     '#storiesConversation': visible,
-    '#storiesChatLog': visible,
+    '#storiesChatLog': { ...visible, textContent: 'Story one Story two' },
     '#devilConversation': composer,
     '.view.active': { id: 'view-studio' }
   };
@@ -62,4 +69,23 @@ test('Stories readiness requires visible Studio, matching identity, and exact co
   view.classList.contains = () => false;
   const hiddenStudio = await waitForStoriesStudio({ api, profileId: 'profile-1', userId: 'user-1', sessionId: 'session-1', taskId: 'task-1', strategySessionId: 'strategy-1', expectedStoryTexts: texts, timeoutMs: 0 });
   assert.equal(hiddenStudio.ok, false);
+});
+
+test('handoff retry finds the persisted session and never creates another one', () => {
+  const saved = { id: 'already-saved', sourceHandoffKey: 'same-key', userId: 'user', profileId: 'profile', episode: { stories: [{ text: 'kept copy' }] } };
+  assert.equal(findExistingHandoffSession({ [saved.id]: saved }, { handoffKey: 'same-key', userId: 'user', profileId: 'profile' }), saved);
+  assert.equal(findExistingHandoffSession({ [saved.id]: saved }, { handoffKey: 'same-key', userId: 'another-user', profileId: 'profile' }), null);
+  assert.equal(findExistingHandoffSession({ [saved.id]: { ...saved, episode: null } }, { handoffKey: 'same-key', userId: 'user', profileId: 'profile' }), null);
+});
+
+test('handoff waits for the real Stories and Creation Hub contracts', async () => {
+  globalThis.window = {
+    __devilEnsureStoriesReady: async () => ({ startHistoryBase() {}, startFromStrategy() {} }),
+    devilCreationHub: { openStoriesChat() { return true; } },
+    __devilStoriesModuleState: 'ready'
+  };
+  const stages = [];
+  const result = await ensureStoriesModulesReady({ diagnostic: { stage: (...args) => stages.push(args) }, timeoutMs: 1000 });
+  assert.equal(typeof result.startFromStrategy, 'function');
+  assert.ok(stages.some(([name, details]) => name === 'stories_modules_ready' && details.moduleReady));
 });

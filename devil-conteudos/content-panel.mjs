@@ -1,4 +1,4 @@
-import { contentHandoffKey, createHandoffDiagnostic, waitForStoriesStudio } from './content-handoff.mjs?v=20261207-handoff-diagnostics-v2';
+import { contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, waitForStoriesStudio } from './content-handoff.mjs?v=20261207-handoff-diagnostics-v3';
 
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
@@ -239,71 +239,31 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     draft.clientId = item.clientId;
     const format = classifyContentBoardFormat(item, episode, session);
     if (format === 'stories') {
-      const diagnostic=createHandoffDiagnostic({api,source:'content-panel-to-stories-studio',taskId:String(item.id||item.sessionId||item.contentSessionId||''),profileId:String(item.clientId||''),sourceContentSessionId:String(session?.id||item.sessionId||item.contentSessionId||'')});
-      diagnostic.stage('task_open_clicked',{format,hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0});
+      const taskId=String(item.id||item.sessionId||item.contentSessionId||''),sourceContentSessionId=String(session?.id||item.sessionId||item.contentSessionId||''),diagnostic=createHandoffDiagnostic({api,source:'content-panel-to-stories-studio',taskId,profileId:String(item.clientId||''),sourceContentSessionId});
+      diagnostic.stage('click_event_received',{format,hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0,runtimeVersion:diagnostic.entry.frontendVersion});
+      diagnostic.identify({taskId,profileId:String(item.clientId||''),sourceContentSessionId});
+      diagnostic.stage('panel_source_identified',{profileIdentified:!!item.clientId,taskIdentified:!!taskId,sourceContentSessionId,hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0});
       dialog.close();
-      const sourceSession = {
-        ...(session || {}),
-        id: String(session?.id || item.sessionId || item.contentSessionId || item.id),
-        userId: String(api.user?.uid || session?.userId || ''),
-        profileId: String(item.clientId),
-        sourceTaskId: String(item.id || item.sessionId || item.contentSessionId || ''),
-        sourceContentSessionId: String(session?.id || item.sessionId || item.contentSessionId || ''),
-        format: 'stories',
-        type: 'stories',
-        episode: draft,
-        carryCopyForReview: true,
-        title: item.title || draft.theme || 'Stories',
-        requestText: item.requestText || draft.objective || '',
-      };
-      sourceSession.handoffKey = contentHandoffKey({
-        userId: sourceSession.userId,
-        profileId: sourceSession.profileId,
-        taskId: sourceSession.sourceTaskId,
-        sourceContentSessionId: sourceSession.sourceContentSessionId,
-      });
-      let opened = false;
-      const start=performance.now();
-      try {
-        opened = !!(await window.devilStories?.startHistoryBase?.({ sourceSession, profileId: item.clientId, diagnostic }));
-        diagnostic.stage('shared_handoff_returned',{ok:opened,backendMs:Math.round(performance.now()-start)});
-      } catch (error) {
-        diagnostic.finish('failed',error);
-        diagnostic.stage('shared_handoff_threw',{errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_exception'),errorMessage:String(error?.message||'').slice(0,220)});
-        console.warn('DEVIL content board could not open Stories in Studio', {
-          profileId: String(item.clientId || ''),
-          format,
-          errorName: String(error?.name || 'Error'),
-        });
-      }
-      const activeId=String(api.app?.activeStorySessionIdByProfile?.[String(item.clientId||'')]||'');
-      const readiness=opened?await waitForStoriesStudio({api,profileId:String(item.clientId||''),userId:String(api.user?.uid||''),sessionId:activeId,taskId:String(item.id||item.sessionId||item.contentSessionId||''),expectedStoryTexts:draft?.stories?.map(story=>String(story?.text||story?.copy||''))||null}):{ok:false,reason:'shared_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''};
-      diagnostic.stage('visible_destination_verified',readiness);
-      if (!opened) {
-        let status = detail.querySelector('[data-board-action-status]');
-        if (!status) {
-          status = document.createElement('p');
-          status.className = 'content-board-action-status';
-          status.dataset.boardActionStatus = '';
-          status.setAttribute('role', 'status');
-          status.setAttribute('aria-live', 'polite');
-          detail.append(status);
-        }
-        status.textContent = 'Nao consegui abrir o chat de Stories. A tarefa e a copy continuam salvas; tente novamente.';
-        if (!dialog.open) dialog.showModal();
-        diagnostic.finish('failed');diagnostic.show(detail);
-      } else if (!readiness.ok) {
-        let status=detail.querySelector('[data-board-action-status]');
-        if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status);}
-        status.textContent='O Estúdio não confirmou a conversa na tela. A tarefa e a copy continuam salvas; tente novamente.';
-        if (!dialog.open) dialog.showModal();
-        diagnostic.finish('failed');diagnostic.show(detail);
-      } else {
-        diagnostic.finish('opened');diagnostic.show(document.querySelector('#view-studio')||document.body);
-      }
+      const sourceSession={...(session||{}),id:sourceContentSessionId||taskId,userId:String(api.user?.uid||session?.userId||''),profileId:String(item.clientId),sourceTaskId:taskId,sourceContentSessionId,format:'stories',type:'stories',episode:draft,carryCopyForReview:true,title:item.title||draft.theme||'Stories',requestText:item.requestText||draft.objective||''};
+      sourceSession.handoffKey=contentHandoffKey({userId:sourceSession.userId,profileId:sourceSession.profileId,taskId:sourceSession.sourceTaskId,sourceContentSessionId:sourceSession.sourceContentSessionId});
+      diagnostic.stage('handoff_payload_validated',{format:sourceSession.format,profileMatch:!!api.user&&!!sourceSession.profileId, userMatch:!!api.user&&String(sourceSession.userId)===String(api.user.uid),hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0,taskIdentified:!!taskId});
+      let opened=false,readiness={ok:false,reason:'handoff_not_started'},failure=null;
+      try{
+        const stories=await ensureStoriesModulesReady({api,diagnostic});
+        diagnostic.stage('handoff_request_sent',{ok:true,moduleReady:true,moduleName:'stories-copy.startHistoryBase',format:'stories'});
+        opened=!!(await stories.startHistoryBase({sourceSession,profileId:item.clientId,diagnostic}));
+        diagnostic.stage('handoff_response_received',{ok:opened,backendCall:'firebase state sync in startHistoryBase'});
+        const activeId=String(api.app?.activeStorySessionIdByProfile?.[String(item.clientId||'')]||'');
+        readiness=opened?await waitForStoriesStudio({api,profileId:String(item.clientId||''),userId:String(api.user?.uid||''),sessionId:activeId,taskId,expectedStoryTexts:draft?.stories?.map(story=>String(story?.text||story?.copy||''))||null}):{ok:false,reason:'shared_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''};
+        diagnostic.stage('visible_destination_verified',readiness);
+        opened=!!opened&&!!readiness.ok;
+        diagnostic.stage(opened?'handoff_interface_rendered':'handoff_interface_not_ready',{ok:opened,navigationReturned:!!readiness.viewVisible,sessionPersisted:!!api.app?.storySessions?.[String(item.clientId||'')]?.[activeId],destinationSessionId:activeId,activeView:readiness.activeView||''});
+      }catch(error){failure=error;diagnostic.stage('handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_failed'),errorMessage:String(error?.message||'Falha ao abrir Stories')});}
+      const suffix=diagnostic.enabled?` Código ${diagnostic.id}.`:'';
+      if(!opened){let status=detail.querySelector('[data-board-action-status]');if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status)}status.textContent=`Não foi possível abrir o Estúdio. A tarefa e a copy continuam salvas; tente novamente pelo botão Abrir no Estúdio.${suffix}`;if(!dialog.open)dialog.showModal();diagnostic.finish('failed',failure);diagnostic.show(detail);await diagnostic.flush()}
+      else{diagnostic.finish('opened');diagnostic.show(document.querySelector('#storiesConversation')||document.querySelector('#view-studio'));await diagnostic.flush()}
       return;
-    }
-    if (format !== 'unknown') {
+    }    if (format !== 'unknown') {
       draft.brief = { ...(draft.brief || {}), contentFormat: format };
       const selector = $('#contentFormat');
       if (selector) selector.value = format;

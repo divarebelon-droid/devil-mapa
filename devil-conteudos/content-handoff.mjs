@@ -25,14 +25,25 @@ export function contentHandoffKey({ userId, profileId, taskId, sourceContentSess
   return parts.every(Boolean) ? parts.join('::') : '';
 }
 
-const HANDOFF_DIAGNOSTICS_KEY = 'devil.admin.handoff-diagnostics.v1';
+export function findExistingHandoffSession(sessions = {}, { handoffKey, userId, profileId } = {}) {
+  if (!handoffKey || !userId || !profileId) return null;
+  return Object.values(sessions || {}).find(item => item?.sourceHandoffKey === handoffKey
+    && String(item.userId || '') === String(userId)
+    && String(item.profileId || '') === String(profileId)
+    && Array.isArray(item.episode?.stories)
+    && item.episode.stories.length) || null;
+}
+
+const HANDOFF_DIAGNOSTICS_KEY = 'devil.admin.handoff-diagnostics.v2';
 const HANDOFF_DIAGNOSTIC_ADMIN = 'divarebel.on@gmail.com';
 const HANDOFF_BACKEND_VERSION = 'v176';
 const HANDOFF_SAFE_DETAIL_KEYS = new Set([
   'ok', 'reason', 'format', 'hasCopy', 'storyCount', 'profileMatch', 'userMatch', 'taskMatch',
   'viewVisible', 'chatVisible', 'composerReady', 'strategyLoaded', 'backendCall', 'backendMs',
   'backendVersion', 'backendHttpStatus', 'errorName', 'errorCode', 'errorMessage',
-  'destinationSessionId', 'activeView', 'copyPreserved', 'sourceContentSessionId', 'strategySessionId'
+  'destinationSessionId', 'activeView', 'copyPreserved', 'sourceContentSessionId', 'strategySessionId',
+  'moduleReady', 'moduleName', 'moduleVersion', 'moduleState', 'sessionPersisted', 'navigationReturned',
+  'profileIdentified', 'taskIdentified', 'strategyIdentified', 'requestId', 'runtimeVersion', 'attempt'
 ]);
 
 function safeHandoffError(error) {
@@ -43,7 +54,17 @@ function safeHandoffError(error) {
     .replace(/AKfy[A-Za-z0-9_-]{20,}/g, '[redacted]')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
     .replace(/https?:\/\/\S+/gi, '[url]');
-  return raw.slice(0, 240);
+  const approved = new Set(['Stories bootstrap unavailable','Stories modules readiness timeout','Stories module contract incomplete','Authenticated user is not ready','Firebase state sync returned false','Stories session was not present after cloud persistence','Stories chat navigation did not open']);
+  return approved.has(raw) ? raw : '[exception message withheld; use error code and sanitized stack]';
+}
+
+function safeStack(error) {
+  return String(error?.stack || '').split('\n').slice(0, 8).map(line => {
+    const match = line.trim().match(/^(?:at\s+)?(?:(.*?)\s+\()?(.+?):(\d+):(\d+)\)?$/);
+    if (!match) return '';
+    const file = String(match[2] || '').replace(/^.*[\\/]/, '').replace(/[?#].*$/, '').slice(0, 100);
+    return [match[1] ? String(match[1]).slice(0, 80) : '', file, match[3] || '', match[4] || ''].filter(Boolean).join('@');
+  }).filter(Boolean);
 }
 
 function frontendVersion() {
@@ -53,22 +74,32 @@ function frontendVersion() {
   } catch { return 'unavailable'; }
 }
 
+function moduleVersions() {
+  try {
+    return Object.fromEntries([...document.scripts].map(item => item.src)
+      .filter(src => /(?:portal|enhance|creation-hub)\.js(?:\?|$)/.test(src))
+      .map(src => { const url = new URL(src); return [url.pathname.split('/').at(-1), url.searchParams.get('v') || 'unversioned']; }));
+  } catch { return {}; }
+}
+
 export function createHandoffDiagnostic({ api, source, taskId = '', profileId = '', sourceContentSessionId = '', strategySessionId = '' } = {}) {
   const admin = String(api?.user?.email || '').trim().toLowerCase() === HANDOFF_DIAGNOSTIC_ADMIN;
   const id = `HF-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   const appState = typeof api?.app === 'function' ? api.app() : api?.app || {};
   const entry = {
     id, source: String(source || 'unknown'), startedAt: new Date().toISOString(),
-    frontendVersion: frontendVersion(),
-    backendVersion: String(appState.backendVersion || appState.scriptVersion || HANDOFF_BACKEND_VERSION),
+    frontendVersion: frontendVersion(), frontendModules: moduleVersions(),
+    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261207-handoff-diagnostics-v3' },
+    backendVersion: { state: 'Firebase Realtime Database SDK 13.1.0', copyApi: String(appState.backendVersion || appState.scriptVersion || `${HANDOFF_BACKEND_VERSION} configured; not called by handoff`) },
     taskId: String(taskId || ''), profileId: String(profileId || ''),
     sourceContentSessionId: String(sourceContentSessionId || ''), strategySessionId: String(strategySessionId || ''),
-    stages: [], result: 'in_progress'
+    stages: [], result: 'in_progress', persistence: 'pending'
   };
   const safeDetails = details => Object.fromEntries(Object.entries(details || {})
     .filter(([key]) => HANDOFF_SAFE_DETAIL_KEYS.has(key))
     .map(([key, value]) => [key, key === 'errorMessage' ? safeHandoffError(value) : typeof value === 'string' ? value.slice(0, 240) : value]));
-  const persist = () => {
+  let persistenceQueue = Promise.resolve();
+  const persistLocal = () => {
     if (!admin) return;
     try {
       const existing = JSON.parse(localStorage.getItem(HANDOFF_DIAGNOSTICS_KEY) || '[]');
@@ -78,9 +109,27 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     } catch { /* Diagnostic storage must never block a handoff. */ }
     window.__devilHandoffDiagnosticLatest = structuredClone(entry);
   };
+  const persist = (final = false) => {
+    if (!admin) return;
+    persistLocal();
+    const write = api?.persistAdminHandoffDiagnostic;
+    if (typeof write !== 'function') { entry.persistence = 'local_only_api_unavailable'; persistLocal(); return; }
+    const snapshot = structuredClone(entry);
+    persistenceQueue = persistenceQueue.catch(() => {}).then(() => write(snapshot)).then(() => {
+      entry.persistence = 'local_and_remote'; persistLocal();
+      return final ? write(structuredClone(entry)) : undefined;
+    }).catch(error => {
+      entry.persistence = 'local_only_remote_failed';
+      entry.persistenceErrorCode = String(error?.code || error?.name || 'diagnostic_store_failed').slice(0, 80);
+      persistLocal();
+    });
+  };
   const stage = (name, details = {}) => {
     if (!admin) return;
-    entry.stages.push({ at: new Date().toISOString(), name: String(name || 'unknown'), ...safeDetails(details) });
+    const now = Date.now(), previous = entry._lastStageAt || Date.parse(entry.startedAt);
+    entry.stages.push({ at: new Date(now).toISOString(), elapsedMs: Math.max(0, now - previous), name: String(name || 'unknown'), ...safeDetails(details) });
+    entry._lastStageAt = now;
+    if (entry.stages.length > 32) entry.stages = entry.stages.slice(-32);
     persist();
   };
   const finish = (result, error = null) => {
@@ -90,11 +139,19 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     if (error) entry.exception = {
       name: String(error?.name || 'Error').slice(0, 80),
       code: String(error?.code || '').slice(0, 80),
-      message: safeHandoffError(error)
+      message: safeHandoffError(error), stack: safeStack(error)
     };
-    persist();
+    delete entry._lastStageAt;
+    entry.durationMs = Math.max(0, Date.parse(entry.finishedAt) - Date.parse(entry.startedAt));
+    persist(true);
     return structuredClone(entry);
   };
+  const identify = details => {
+    if (!admin) return;
+    for (const key of ['taskId', 'profileId', 'sourceContentSessionId', 'strategySessionId']) if (details?.[key]) entry[key] = String(details[key]).slice(0, 160);
+    persist();
+  };
+  const flush = () => persistenceQueue.catch(() => false);
   const show = host => {
     if (!admin || !host) return;
     host.querySelectorAll(`[data-handoff-diagnostic="${id}"]`).forEach(node => node.remove());
@@ -103,14 +160,47 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     details.dataset.handoffDiagnostic = id;
     details.style.cssText = 'margin:12px 0;padding:8px 10px;border:1px solid #c9c3b9;border-radius:8px;font:12px/1.45 ui-monospace,monospace;overflow-wrap:anywhere';
     const summary = document.createElement('summary');
-    summary.textContent = `Rastreamento técnico do encaminhamento (${id})`;
+    summary.textContent = `Rastreamento do encaminhamento (${id}) · ${entry.frontendVersion}`;
     const report = document.createElement('pre');
     report.style.cssText = 'white-space:pre-wrap;max-height:320px;overflow:auto;margin:8px 0 0';
     report.textContent = JSON.stringify(entry, null, 2);
-    details.append(summary, report);
+    const recent = document.createElement('button');
+    recent.type = 'button'; recent.className = 'button tiny'; recent.textContent = 'Carregar registros persistidos';
+    recent.onclick = async () => { recent.disabled = true; try { const rows = await api?.loadAdminHandoffDiagnostics?.(); report.textContent = JSON.stringify(rows || [], null, 2); } catch (error) { report.textContent = JSON.stringify({ errorCode: String(error?.code || error?.name || 'diagnostic_read_failed') }, null, 2); } finally { recent.disabled = false; } };
+    details.append(summary, recent, report);
     host.append(details);
   };
-  return { id, enabled: admin, entry, stage, finish, show };
+  return { id, enabled: admin, entry, stage, identify, finish, flush, show };
+}
+
+export async function ensureStoriesModulesReady({ diagnostic, timeoutMs = 15000 } = {}) {
+  const started = performance.now();
+  diagnostic?.stage('stories_modules_wait_started', { moduleName: 'stories-copy + creation-hub', moduleState: String(window.__devilStoriesModuleState || 'unknown') });
+  const loader = window.__devilEnsureStoriesReady;
+  if (typeof loader !== 'function') {
+    const error = Object.assign(new Error('Stories bootstrap unavailable'), { code: 'stories_bootstrap_unavailable' });
+    diagnostic?.stage('stories_bootstrap_missing', { moduleReady: false, moduleName: 'enhance.js bootstrap', errorName: error.name, errorCode: error.code });
+    throw error;
+  }
+  let stories;
+  let timeoutId;
+  try {
+    stories = await Promise.race([
+      loader(),
+      new Promise((_, reject) => { timeoutId = setTimeout(() => reject(Object.assign(new Error('Stories modules readiness timeout'), { code: 'stories_modules_timeout' })), Math.max(1000, Number(timeoutMs) || 15000)); })
+    ]);
+  } catch (error) {
+    diagnostic?.stage('stories_modules_wait_failed', { moduleReady: false, moduleState: String(window.__devilStoriesModuleState || 'failed'), errorName: String(error?.name || 'Error'), errorCode: String(error?.code || 'stories_module_load_failed'), errorMessage: safeHandoffError(error) });
+    throw error;
+  } finally { clearTimeout(timeoutId); }
+  const ready = ['startHistoryBase', 'startFromStrategy'].every(key => typeof stories?.[key] === 'function')
+    && typeof window.devilCreationHub?.openStoriesChat === 'function';
+  diagnostic?.stage(ready ? 'stories_modules_ready' : 'stories_modules_incomplete', {
+    moduleReady: ready, moduleName: 'stories-copy + creation-hub', moduleState: ready ? 'ready' : String(window.__devilStoriesModuleState || 'incomplete'),
+    moduleVersion: 'stories-copy:20261207-handoff-diagnostics-v3; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
+  });
+  if (!ready) throw Object.assign(new Error('Stories module contract incomplete'), { code: 'stories_module_contract_incomplete' });
+  return stories;
 }
 
 export async function waitForStoriesStudio({ api, profileId, userId, sessionId, taskId = '', strategySessionId = '', expectedStoryTexts = null, timeoutMs = 6000 } = {}) {
@@ -134,10 +224,14 @@ export async function waitForStoriesStudio({ api, profileId, userId, sessionId, 
     const storyTexts = Array.isArray(session?.episode?.stories) ? session.episode.stories.map(story => String(story?.text || story?.copy || '')) : [];
     const copyPreserved = storyTexts.length > 0 && storyTexts.every(text => text.trim())
       && (!Array.isArray(expectedStoryTexts) || (expectedStoryTexts.length === storyTexts.length && expectedStoryTexts.every((text, index) => String(text || '') === storyTexts[index])));
+    const renderedText = String(storyLog?.textContent || '').replace(/\s+/g, ' ').trim();
+    const conversationCopyPresent = copyPreserved && storyTexts.every(text => renderedText.includes(String(text || '').replace(/\s+/g, ' ').trim()));
+    const strategyContextPresent = !strategySessionId || (String(session?.strategyContext || '').trim().length > 0
+      && (session?.messages || []).some(message => String(message?.sourceStrategyId || '') === String(strategySessionId)));
     snapshot = {
-      ok: viewVisible && chatVisible && composerReady && profileMatch && userMatch && taskMatch && strategyMatch && copyPreserved,
+      ok: viewVisible && chatVisible && composerReady && profileMatch && userMatch && taskMatch && strategyMatch && copyPreserved && conversationCopyPresent && strategyContextPresent,
       viewVisible, chatVisible, composerReady, profileMatch, userMatch, taskMatch, strategyLoaded: strategyMatch,
-      copyPreserved, storyCount: session?.episode?.stories?.length || 0,
+      copyPreserved, conversationCopyPresent, strategyContextPresent, storyCount: session?.episode?.stories?.length || 0,
       destinationSessionId: String(session?.id || sessionId || ''),
       activeView: document.querySelector('.view.active')?.id || ''
     };
