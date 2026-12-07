@@ -42,7 +42,7 @@ test('non-admin handoff trace is inert', () => {
   assert.equal(memory.size, 0);
 });
 
-test('diagnostic persistence failures retain a safe backend error code locally', async () => {
+test('diagnostic persistence failures retain the failed stage, safe backend code, and sanitized stack locally', async () => {
   const memory = new Map();
   globalThis.localStorage = {
     getItem: key => memory.get(key) || null,
@@ -63,6 +63,32 @@ test('diagnostic persistence failures retain a safe backend error code locally',
   const saved = JSON.parse(memory.get('devil.admin.handoff-diagnostics.v2'))[0];
   assert.equal(saved.persistence, 'local_only_remote_failed');
   assert.equal(saved.persistenceErrorCode, 'PERMISSION_DENIED');
+  assert.equal(saved.persistenceException.code, 'PERMISSION_DENIED');
+  assert.ok(saved.persistenceException.stack.length <= 8);
+  assert.ok(saved.stages.some(stage => stage.name === 'diagnostic_persistence_failed' && stage.errorCode === 'PERMISSION_DENIED'));
+});
+
+test('controlled failure is persisted with its stage, exception, and sanitized stack', async () => {
+  const memory = new Map();
+  const remote = [];
+  globalThis.localStorage = { getItem: key => memory.get(key) || null, setItem: (key, value) => memory.set(key, value) };
+  globalThis.window = {};
+  globalThis.document = { scripts: [] };
+  const diagnostic = createHandoffDiagnostic({
+    api: { user: { email: 'divarebel.on@gmail.com' }, app: {}, persistAdminHandoffDiagnostic: async row => { remote.push(structuredClone(row)); return true; } },
+    source: 'controlled-diagnostic-failure-test'
+  });
+  const error = Object.assign(new Error('controlled failure'), { code: 'controlled_test_failure' });
+  diagnostic.stage('controlled_test_started', { ok: true });
+  diagnostic.stage('controlled_failure_injected', { ok: false, errorName: error.name, errorCode: error.code, errorMessage: error.message });
+  diagnostic.finish('controlled_failure_recorded', error);
+  await diagnostic.flush();
+  const persisted = remote.at(-1);
+  assert.equal(persisted.id, diagnostic.id);
+  assert.equal(persisted.result, 'controlled_failure_recorded');
+  assert.equal(persisted.exception.code, 'controlled_test_failure');
+  assert.ok(persisted.stages.some(stage => stage.name === 'controlled_failure_injected'));
+  assert.ok(Array.isArray(persisted.exception.stack));
 });
 
 test('Stories readiness requires visible Studio, matching identity, rendered copy, and strategy context', async () => {
