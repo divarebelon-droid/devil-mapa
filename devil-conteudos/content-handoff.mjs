@@ -121,11 +121,11 @@ export async function waitForStoriesStudio({ api, profileId, userId, sessionId, 
     const session = state.storySessions?.[profileId]?.[sessionId];
     const view = document.querySelector('#view-studio');
     const conversation = document.querySelector('#storiesConversation');
-    const thread = document.querySelector('#devilChatThread');
+    const storyLog = document.querySelector('#storiesChatLog');
     const composer = document.querySelector('#devilConversation');
     const viewVisible = !!view && !view.hidden && view.classList.contains('active') && view.getClientRects().length > 0;
     const chatVisible = !!conversation && !conversation.hidden && conversation.getClientRects().length > 0
-      && !!thread && thread.getClientRects().length > 0;
+      && !!storyLog && !storyLog.hidden && storyLog.getClientRects().length > 0;
     const composerReady = !!composer && !composer.disabled && composer.getClientRects().length > 0;
     const profileMatch = !!session && String(session.profileId || '') === String(profileId || '');
     const userMatch = !!session && String(session.userId || '') === String(userId || '');

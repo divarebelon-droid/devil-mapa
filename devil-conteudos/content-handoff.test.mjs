@@ -49,7 +49,7 @@ test('Stories readiness requires visible Studio, matching identity, and exact co
   const selectors = {
     '#view-studio': view,
     '#storiesConversation': visible,
-    '#devilChatThread': visible,
+    '#storiesChatLog': visible,
     '#devilConversation': composer,
     '.view.active': { id: 'view-studio' }
   };

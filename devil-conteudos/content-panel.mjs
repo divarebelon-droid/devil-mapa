@@ -1,4 +1,4 @@
-import { contentHandoffKey, createHandoffDiagnostic, waitForStoriesStudio } from './content-handoff.mjs?v=20261207-handoff-diagnostics-v1';
+import { contentHandoffKey, createHandoffDiagnostic, waitForStoriesStudio } from './content-handoff.mjs?v=20261207-handoff-diagnostics-v2';
 
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
