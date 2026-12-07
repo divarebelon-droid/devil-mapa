@@ -89,7 +89,7 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
   const entry = {
     id, source: String(source || 'unknown'), startedAt: new Date().toISOString(),
     frontendVersion: frontendVersion(), frontendModules: moduleVersions(),
-    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261207-handoff-diagnostics-v3' },
+    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261207-handoff-diagnostics-v4' },
     backendVersion: { state: 'Firebase Realtime Database SDK 13.1.0', copyApi: String(appState.backendVersion || appState.scriptVersion || `${HANDOFF_BACKEND_VERSION} configured; not called by handoff`) },
     taskId: String(taskId || ''), profileId: String(profileId || ''),
     sourceContentSessionId: String(sourceContentSessionId || ''), strategySessionId: String(strategySessionId || ''),
