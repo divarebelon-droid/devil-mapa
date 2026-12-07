@@ -1,6 +1,6 @@
 import {repairLegacyEncodingForDisplay} from './stories-design.mjs';
 import {selectStrategyRecommendation} from './strategy-intelligence.mjs?v=20261201-strategy-session-persist-v1';
-import {contentHandoffKey,normaliseStorySource,recoverLegacyStorySource} from './content-handoff.mjs?v=20261207-task-story-handoff-v1';
+import {contentHandoffKey,createHandoffDiagnostic,normaliseStorySource,recoverLegacyStorySource,waitForStoriesStudio} from './content-handoff.mjs?v=20261207-handoff-diagnostics-v1';
 export function resolveStoryHistorySessionId(episode,sessions={}){const candidates=[episode?.contentSessionId,episode?.sessionId,episode?.storySessionId,episode?.design?.contentSessionId].filter(Boolean).map(String);for(const id of candidates)if(sessions[id])return id;const match=Object.values(sessions).find(session=>session&&((episode?.id&&session.episode?.id===episode.id)||(episode?.contentSessionId&&String(session.contentSessionId||session.id)===String(episode.contentSessionId))));return match?String(match.id):''}
 export function createStoryHistoryBaseSession(source,{id,userId,profileId,now=new Date().toISOString()}={}){if(!source||!id||!userId||!profileId)return null;const episode=source.episode||source.finalCopy||source.design?.frozenCopy||null,copy=Array.isArray(episode?.stories)?episode.stories.map((story,index)=>`STORY ${index+1}${story.point?` — ${story.point}`:''}\n${story.text||story.copy||''}${story.interaction?`\n${typeof story.interaction==='string'?story.interaction:JSON.stringify(story.interaction)}`:''}`).join('\n\n'):'';const context=[episode?.theme||source.title,episode?.objective||source.creationBrief?.goal,episode?.cta?`CTA: ${episode.cta}`:'',copy||source.summary||source.requestText].filter(Boolean).join('\n\n');return{id:String(id),contentSessionId:String(id),userId:String(userId),profileId:String(profileId),type:'stories',status:'draft_copy',strategicStage:String(source.strategicStage||source.creationBrief?.strategic_stage||''),initialMessage:'',messages:[{id:`history-base-${id}`,role:'assistant',content:`Trouxe esta criação como ponto de partida, sem alterar a conversa original.\n\n${context}\n\nO que você gostaria de adaptar para esta nova criação?`,createdAt:now,sourceHistoryId:String(source.id||source.contentSessionId||'')}],questionsAsked:[],answers:[],versions:[],sequenceId:null,creationBrief:{...(source.creationBrief||source.episode?.brief||{}),goal:String(source.creationBrief?.goal||episode?.objective||source.requestText||''),topic:String(source.creationBrief?.topic||episode?.theme||source.title||''),strategic_stage:String(source.creationBrief?.strategic_stage||source.strategicStage||''),desired_story_count:0},selectedStoryId:'',theme:episode?.theme||source.title||null,objective:episode?.objective||source.requestText||null,product:episode?.product||null,offer:episode?.offer||null,cta:episode?.cta||null,episode:null,finalCopy:null,design:null,contextDiagnostics:null,memoryUsed:[],pendingMessage:'',pendingSequenceId:'',awaitingRevision:false,retry:null,restoredFromHistory:false,historyBase:{historyId:String(source.id||''),sourceContentSessionId:String(source.contentSessionId||source.id||''),createdAt:now},createdAt:now,updatedAt:now}}
 export function attachStoryHistoryCopyForReview(session,sourceEpisode,profileId){if(!session?.id||!Array.isArray(sourceEpisode?.stories)||!sourceEpisode.stories.length)return false;const episode=structuredClone(sourceEpisode),sequenceId=String(episode.sequenceId||episode.selectedSequenceId||'');episode.id=String(session.id);episode.contentSessionId=String(session.contentSessionId||session.id);episode.sessionId=String(session.id);episode.clientId=String(profileId||session.profileId||'');episode.sequenceId=sequenceId||null;episode.selectedSequenceId=sequenceId||null;episode.status='copy_review';session.episode=episode;session.finalCopy=null;session.sequenceId=sequenceId||null;session.selectedSequenceId=sequenceId||null;session.status='copy_review';session.creationBrief={...(session.creationBrief||{}),desired_story_count:episode.stories.length,contentFormat:'stories'};session.historyBase={...(session.historyBase||{}),carryCopyForReview:true};return true}
@@ -140,9 +140,13 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
       const uid = String(api.user?.uid || '');
       const pid = String(profileId || sourceStrategy?.profileId || '');
       const client = (state.clients || []).find(item => String(item.id) === pid);
+      const diagnostic=createHandoffDiagnostic({api,source:'strategy-lab-to-stories-studio',taskId:sourceContent?.taskId||sourceStrategy?.sourceTaskId||'',profileId:pid,sourceContentSessionId:sourceContent?.sourceContentSessionId||sourceContent?.id||'',strategySessionId:sourceStrategy?.id||sourceStrategy?.sessionId||''});
+      diagnostic.stage('handoff_received',{format:'stories',profileMatch:!!client,userMatch:!!api.user&&(!sourceStrategy?.userId||String(sourceStrategy.userId)===uid)});
+      try {
       window.devilStories.lastHandoffError = '';
       if (!client || !api.user || !sourceStrategy || (sourceStrategy.userId && String(sourceStrategy.userId) !== uid) || (sourceStrategy.profileId && String(sourceStrategy.profileId) !== pid)) {
         window.devilStories.lastHandoffError = 'A conversa estrategica ou o perfil nao corresponde a conta autenticada.';
+        diagnostic.stage('handoff_rejected',{reason:'profile_user_or_strategy_mismatch'});diagnostic.finish('failed');diagnostic.show(document.querySelector('.view.active')||document.body);
         return false;
       }
 
@@ -150,6 +154,7 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
         || recoverLegacyStorySource({ strategySession: sourceStrategy, storySessions: state.storySessions?.[pid] || {}, history: state.history || [], profileId: pid, userId: uid });
       if (!source) {
         window.devilStories.lastHandoffError = 'Nao encontrei a copy completa desta tarefa salva para este perfil. A conversa estrategica foi preservada.';
+        diagnostic.stage('source_copy_not_found',{reason:'no_profile_scoped_story_copy',hasSourceContent:!!sourceContent});diagnostic.finish('failed');diagnostic.show(document.querySelector('.view.active')||document.body);
         return false;
       }
 
@@ -195,24 +200,40 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
           strategyContext
         }
       };
-      const opened = await startHistoryBase({ sourceSession, profileId: pid });
+      diagnostic.stage('strategy_payload_prepared',{hasCopy:Array.isArray(source.episode?.stories)&&source.episode.stories.length>0,storyCount:source.episode?.stories?.length||0,strategyLoaded:!!strategyContext,sourceContentSessionId:String(source.sourceContentSessionId||''),strategySessionId:sourceId});
+      let opened=false;
+      try{opened=await startHistoryBase({ sourceSession, profileId: pid, diagnostic });}
+      catch(error){diagnostic.stage('studio_handoff_threw',{errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_exception'),errorMessage:String(error?.message||'').slice(0,220)});diagnostic.finish('failed',error);diagnostic.show(document.querySelector('.view.active')||document.body);window.devilStories.lastHandoffError='Ocorreu um erro ao abrir o Estúdio. A conversa estratégica continua salva.';return false;}
       if (!opened) {
         window.devilStories.lastHandoffError = 'O Estudio nao confirmou uma conversa de Stories com a copy desta tarefa. A conversa estrategica continua salva.';
+        diagnostic.stage('studio_open_returned_false',{reason:'session_or_visual_readiness_failed'});diagnostic.finish('failed');diagnostic.show(document.querySelector('.view.active')||document.body);
         return false;
       }
       const activeId = String(app().activeStorySessionIdByProfile?.[pid] || '');
       const destination = app().storySessions?.[pid]?.[activeId];
       if (!destination || destination.profileId !== pid || destination.userId !== uid || !destination.episode?.stories?.length || String(destination.sourceTaskId || '') !== String(source.taskId || '')) {
         window.devilStories.lastHandoffError = 'O Estudio abriu, mas a sessao ativa nao corresponde a tarefa e a copy de Stories.';
+        diagnostic.stage('destination_mismatch',{reason:'active_session_did_not_match_task',destinationSessionId:activeId,taskMatch:String(destination?.sourceTaskId||'')===String(source.taskId||''),profileMatch:String(destination?.profileId||'')===pid,userMatch:String(destination?.userId||'')===uid,hasCopy:!!destination?.episode?.stories?.length});diagnostic.finish('failed');diagnostic.show(document.querySelector('.view.active')||document.body);
         return false;
       }
       sourceStrategy.linkedContentSessionId = destination.id;
       sourceStrategy.linkedContentProfileId = pid;
       sourceStrategy.updatedAt = new Date().toISOString();
       save();
-      await api.syncNow().catch(error => console.warn('DEVIL Stories strategy handoff sync deferred', { profileId: pid, sessionId: destination.id, errorName: String(error?.name || 'Error'), errorCode: String(error?.code || '').slice(0, 80) }));
+      const linkSyncStarted=performance.now();
+      try{const syncResult=await api.syncNow();diagnostic.stage(syncResult===false?'strategy_link_sync_rejected':'strategy_link_sync_completed',{ok:syncResult!==false,backendMs:Math.round(performance.now()-linkSyncStarted),backendHttpStatus:Number(syncResult?.status)||undefined,errorCode:syncResult===false?'backend_sync_returned_false':''});}
+      catch(error){diagnostic.stage('strategy_link_sync_failed',{ok:false,backendMs:Math.round(performance.now()-linkSyncStarted),errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_link_sync_failed'),errorMessage:String(error?.message||'').slice(0,220)});console.warn('DEVIL Stories strategy handoff sync deferred',{profileId:pid,sessionId:destination.id,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'').slice(0,80)});}
+      const readiness=await waitForStoriesStudio({api,profileId:pid,userId:uid,sessionId:activeId,taskId:String(source.taskId||''),strategySessionId:sourceId,expectedStoryTexts:source.episode?.stories?.map(story=>String(story?.text||story?.copy||''))||null});
+      diagnostic.stage('strategy_link_render_verification',readiness);diagnostic.finish(readiness.ok?'opened':'failed');diagnostic.show(document.querySelector('.view.active')||document.body);
+      if(!readiness.ok){window.devilStories.lastHandoffError='O Estudio nao confirmou que a conversa e a copy ficaram visiveis. A conversa estrategica continua salva.';return false;}
       window.devilStories.lastHandoffError = '';
       return true;
+      } catch(error) {
+        diagnostic.stage('unexpected_handoff_exception',{errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_exception'),errorMessage:String(error?.message||'').slice(0,220)});
+        diagnostic.finish('failed',error);diagnostic.show(document.querySelector('.view.active')||document.body);
+        window.devilStories.lastHandoffError='Ocorreu um erro ao abrir o Estúdio. A conversa estratégica continua salva.';
+        return false;
+      }
     }
     const historyButton=$('#storiesHistoryToggle');historyButton.onclick=()=>{historyOpen=!historyOpen;renderChat()};
     $('#storiesNewSession').onclick=()=>createNewSession(api.activeClient());
@@ -221,17 +242,27 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
     $('#storiesAdvanceDesign').onclick=async()=>{const c=api.activeClient(),session=c&&sessionFor(c),button=$('#storiesAdvanceDesign'),status=$('#storiesChatStatus');if(!c||!session?.episode||session.status!=='copy_review')return;button.disabled=true;status.classList.remove('stories-error');status.textContent='Salvando esta versão...';try{const payload=chatPayload(c,session,'');payload.idToken=await api.user.getIdToken();const result=await storiesApi({action:'storiesAdvance',...payload,episode:session.episode,sessionStatus:'copy_review'});if(result.status!=='ready_for_design')throw Object.assign(Error('Não consegui finalizar a copy.'),{errorCode:'invalid_advance_state'});const now=new Date().toISOString();session.finalCopy=structuredClone(session.episode);session.finalCopy.status='ready_for_design';session.status='ready_for_design';session.readyForDesignAt=now;session.updatedAt=now;session.awaitingRevision=false;session.diagnostics=result.diagnostics||session.diagnostics;session.episode.status='ready_for_design';app().activeStorySessionIdByProfile[c.id]=session.id;window.devilStoriesDesign?.begin(session);save();await api.syncNow();status.textContent='';renderChat();setComposerEnabled(true)}catch(error){status.textContent='Não consegui finalizar a copy agora. Tente novamente.';status.classList.add('stories-error');console.warn('DEVIL Stories advance failed',{endpoint:String(error.endpoint||new URL(api.api).pathname),status:Number(error.httpStatus||0),error_code:String(error.errorCode||'stories_advance_failed'),content_session_id:session.id})}finally{button.disabled=false}};
     function initializeProfile(){const c=api.activeClient();if(!c)return;viewingSessionId='';resumeSession=null;createNewSession(c)}
     async function openHistorySession({episode,profileId,sessionId}={}){const state=app(),uid=String(api.user?.uid||''),pid=String(profileId||episode?.clientId||''),client=(state.clients||[]).find(item=>String(item.id)===pid);if(!client||!api.user)return false;state.storySessions=state.storySessions||{};state.storySessions[pid]=state.storySessions[pid]||{};const sessions=state.storySessions[pid],sid=String(sessionId||resolveStoryHistorySessionId(episode,sessions)||''),session=sid?sessions[sid]:null;if(session&&((session.userId&&String(session.userId)!==uid)||(session.profileId&&String(session.profileId)!==pid)))return false;const restoredEpisode=episode||session?.episode||session?.finalCopy||session?.design?.frozenCopy;if(!session&&!restoredEpisode)return false;let restored=session;if(!restored){const id=String(sessionId||restoredEpisode.contentSessionId||restoredEpisode.sessionId||'');if(!id)return false;restored=hydrateStoryHistorySession({id,contentSessionId:id,userId:uid,profileId:pid,type:'stories',status:restoredEpisode.status||'copy_review',messages:[],versions:[],createdAt:restoredEpisode.createdAt||new Date().toISOString()},restoredEpisode,pid,uid);sessions[id]=restored}else if(restoredEpisode){restored=hydrateStoryHistorySession(restored,restoredEpisode,pid,uid);sessions[restored.id]=restored}else{restored.userId=uid;restored.profileId=pid;restored.messages=Array.isArray(restored.messages)?restored.messages:[];restored.versions=Array.isArray(restored.versions)?restored.versions:[]}if(restored.episode)ensureSavedStoryCopyMessage(restored);restored.restoredFromHistory=true;state.activeClientId=pid;const selector=$('#clientSelect');if(selector)selector.value=pid;state.activeStorySessionIdByProfile=state.activeStorySessionIdByProfile||{};state.activeStorySessionIdByProfile[pid]=String(restored.id);viewingSessionId=String(restored.id);resumeSession=null;historyOpen=false;bootProfileId=pid;storyModeEntered=true;const format=$('#contentFormat');if(format)format.value='stories';app().currentEpisode=restored.episode?structuredClone(restored.episode):null;app()._studioNewDraftPending=false;save();api.setView('studio');window.devilCreationHub?.openStoriesChat?.();renderChat();setComposerEnabled(true);const input=$('#devilConversation');input?.focus({preventScroll:true});await api.syncNow().catch(error=>console.warn('DEVIL Stories history sync failed',{content_session_id:restored.id,error_code:'history_session_sync_failed'}));return true}
-    async function startHistoryBase({sourceSession,profileId}={}){
+    async function startHistoryBase({sourceSession,profileId,diagnostic}={}){
       const state=app(),uid=String(api.user?.uid||''),pid=String(profileId||sourceSession?.profileId||''),client=(state.clients||[]).find(item=>String(item.id)===pid);
-      if(!client||!api.user||!sourceSession||(sourceSession.userId&&String(sourceSession.userId)!==uid)||(sourceSession.profileId&&String(sourceSession.profileId)!==pid))return false;
+      const userMatch=!!api.user&&(!sourceSession?.userId||String(sourceSession.userId)===uid),profileMatch=!!client&&(!sourceSession?.profileId||String(sourceSession.profileId)===pid);
+      diagnostic?.stage('studio_payload_validation',{format:String(sourceSession?.format||sourceSession?.type||''),hasCopy:Array.isArray(sourceSession?.episode?.stories)&&sourceSession.episode.stories.length>0,storyCount:sourceSession?.episode?.stories?.length||0,userMatch,profileMatch});
+      if(!client||!api.user||!sourceSession||!userMatch||!profileMatch){diagnostic?.stage('studio_payload_rejected',{reason:'user_profile_or_source_mismatch'});return false;}
       const handoffKey=String(sourceSession.handoffKey||'');
       if(handoffKey){
         const existing=Object.values(state.storySessions?.[pid]||{}).find(item=>item?.sourceHandoffKey===handoffKey&&String(item.userId||'')===uid&&String(item.profileId||'')===pid&&Array.isArray(item.episode?.stories)&&item.episode.stories.length);
-        if(existing&&await openHistorySession({sessionId:existing.id,profileId:pid}))return String(app().activeStorySessionIdByProfile?.[pid]||'')===String(existing.id);
+        if(existing){
+          diagnostic?.stage('idempotent_session_found',{destinationSessionId:String(existing.id)});
+          if(await openHistorySession({sessionId:existing.id,profileId:pid})){
+            const readiness=await waitForStoriesStudio({api,profileId:pid,userId:uid,sessionId:String(existing.id),taskId:String(sourceSession.sourceTaskId||sourceSession.taskId||''),strategySessionId:String(sourceSession.sourceStrategyId||''),expectedStoryTexts:sourceSession.episode?.stories?.map(story=>String(story?.text||story?.copy||''))||null});
+            diagnostic?.stage('existing_session_render_check',readiness);
+            return !!readiness.ok;
+          }
+          diagnostic?.stage('existing_session_open_failed',{reason:'open_history_session_returned_false',destinationSessionId:String(existing.id)});
+        }
       }
       const session=createStoryHistoryBaseSession(sourceSession,{id:api.uid(),userId:uid,profileId:pid});
-      if(!session)return false;
-      if(sourceSession.carryCopyForReview&&!attachStoryHistoryCopyForReview(session,sourceSession.episode,pid))return false;
+      if(!session){diagnostic?.stage('session_creation_failed',{reason:'story_session_builder_returned_empty'});return false;}
+      if(sourceSession.carryCopyForReview&&!attachStoryHistoryCopyForReview(session,sourceSession.episode,pid)){diagnostic?.stage('copy_attachment_failed',{reason:'approved_copy_could_not_be_attached',storyCount:sourceSession.episode?.stories?.length||0});return false;}
       session.sourceTaskId=String(sourceSession.sourceTaskId||sourceSession.taskId||'');
       session.sourceContentSessionId=String(sourceSession.sourceContentSessionId||'');
       session.sourceStrategyId=String(sourceSession.sourceStrategyId||'');
@@ -242,12 +273,17 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
         session.messages.push({id:`strategy-context-${session.id}`,role:'assistant',content:`Contexto estrategico trazido do Laboratorio, sem alterar a copy aprovada:\n\n${session.strategyContext}\n\nA copy original esta carregada abaixo para revisao.`,createdAt:new Date().toISOString(),sourceStrategyId:session.sourceStrategyId});
       }
       state.storySessions=state.storySessions||{};state.storySessions[pid]=state.storySessions[pid]||{};state.storySessions[pid][session.id]=session;
+      diagnostic?.stage('session_created',{destinationSessionId:String(session.id),storyCount:session.episode?.stories?.length||0,hasCopy:Array.isArray(session.episode?.stories)&&session.episode.stories.length>0});
       state.activeClientId=pid;state.activeStorySessionIdByProfile=state.activeStorySessionIdByProfile||{};state.activeStorySessionIdByProfile[pid]=session.id;
       const selector=$('#clientSelect');if(selector)selector.value=pid;viewingSessionId=session.id;resumeSession=null;historyOpen=false;bootProfileId=pid;storyModeEntered=true;state.currentEpisode=null;state._studioNewDraftPending=false;
       const format=$('#contentFormat');if(format)format.value='stories';save();api.setView('studio');window.devilCreationHub?.openStoriesChat?.();renderChat();setComposerEnabled(true);
-      await api.syncNow().catch(error=>console.warn('DEVIL Stories history base sync failed',{content_session_id:session.id,error_code:'history_base_sync_failed',error_name:String(error?.name||'Error')}));
+      const syncStarted=performance.now();let backendSyncOk=true;
+      try{const syncResult=await api.syncNow();backendSyncOk=syncResult!==false;diagnostic?.stage(backendSyncOk?'backend_sync_completed':'backend_sync_rejected',{ok:backendSyncOk,backendMs:Math.round(performance.now()-syncStarted),backendHttpStatus:Number(syncResult?.status)||undefined,errorCode:backendSyncOk?'':'backend_sync_returned_false'});}
+      catch(error){backendSyncOk=false;diagnostic?.stage('backend_sync_failed',{ok:false,backendMs:Math.round(performance.now()-syncStarted),errorName:String(error?.name||'Error'),errorCode:String(error?.code||'history_base_sync_failed'),errorMessage:String(error?.message||'').slice(0,220)});console.warn('DEVIL Stories history base sync failed',{content_session_id:session.id,error_code:'history_base_sync_failed',error_name:String(error?.name||'Error')});}
       const current=app().storySessions?.[pid]?.[session.id];
-      return String(app().activeStorySessionIdByProfile?.[pid]||'')===session.id&&String(app().activeClientId||'')===pid&&!!document.querySelector('#storiesConversation:not([hidden])')&&(!sourceSession.carryCopyForReview||current?.episode?.stories?.length===sourceSession.episode.stories.length);
+      const readiness=await waitForStoriesStudio({api,profileId:pid,userId:uid,sessionId:session.id,taskId:String(sourceSession.sourceTaskId||sourceSession.taskId||''),strategySessionId:String(sourceSession.sourceStrategyId||''),expectedStoryTexts:sourceSession.episode?.stories?.map(story=>String(story?.text||story?.copy||''))||null});
+      diagnostic?.stage('studio_render_verification',{...readiness,ok:!!readiness.ok&&backendSyncOk,backendCall:backendSyncOk?'resolved':'rejected'});
+      return !!readiness.ok&&backendSyncOk&&(!sourceSession.carryCopyForReview||current?.episode?.stories?.length===sourceSession.episode.stories.length);
     }
     window.devilStories=window.devilStories||{};window.devilStories.openHistorySession=openHistorySession;window.devilStories.startHistoryBase=startHistoryBase;window.devilStories.startFromStrategy=startFromStrategy;
     let qaDesignFixtureStarted=false;
