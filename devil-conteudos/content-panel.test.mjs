@@ -67,3 +67,12 @@ test('board keeps tasks with user progress in addition to format examples', () =
 test('Stories format is recognized when persisted metadata uses the plural label', () => {
   assert.equal(classifyContentBoardFormat({ type: 'stories' }, { stories: [{ text: 'Copy' }] }, null), 'stories');
 });
+
+test('Stories format is still found when an earlier field contains a generic format value', () => {
+  assert.equal(classifyContentBoardFormat(
+    { kind: 'content', format: 'Stories', contentFormat: 'stories' },
+    { format: 'content', stories: [{ text: 'Copy' }] },
+    { type: 'content' }
+  ), 'stories');
+});
+
