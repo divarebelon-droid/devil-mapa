@@ -3,7 +3,7 @@ import {repairLegacyEncodingForDisplay} from './stories-design.mjs?v=20261206-de
 import {isDevilStoriesCollectionEnabled} from './stories-collection.mjs?v=20261206-devil-collection-02';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs?v=20261201-history-index-v1';
 import {mountContentPanel} from './content-panel.mjs?v=20261207-handoff-diagnostics-v3';
-import {createHandoffDiagnostic,ensureStoriesModulesReady,normaliseStorySource} from './content-handoff.mjs?v=20261207-handoff-diagnostics-v4';
+import {createHandoffDiagnostic,ensureStoriesModulesReady,normaliseStorySource} from './content-handoff.mjs?v=20261207-handoff-diagnostics-v5';
 const $ = s => document.querySelector(s);
 const esc = v => { const n=document.createElement('span'); n.textContent=String(v||''); return n.innerHTML };
 const escDisplay = v => esc(repairLegacyEncodingForDisplay(v));
