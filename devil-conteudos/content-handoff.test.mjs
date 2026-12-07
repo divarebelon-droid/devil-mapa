@@ -89,3 +89,20 @@ test('handoff waits for the real Stories and Creation Hub contracts', async () =
   assert.equal(typeof result.startFromStrategy, 'function');
   assert.ok(stages.some(([name, details]) => name === 'stories_modules_ready' && details.moduleReady));
 });
+
+test('handoff waits when the Creation Hub DOM mounts after the Stories modules load', async () => {
+  let releaseHub;
+  globalThis.window = {
+    __devilStoriesModuleState: 'failed',
+    __devilEnsureStoriesReady: async () => ({ startHistoryBase() {}, startFromStrategy() {} }),
+    __devilEnsureCreationHubReady: () => new Promise(resolve => { releaseHub = () => { const hub = { openStoriesChat() { return true; } }; window.devilCreationHub = hub; window.__devilCreationHubState = 'ready'; resolve(hub); }; })
+  };
+  const stages = [];
+  const resultPromise = ensureStoriesModulesReady({ diagnostic: { stage: (...args) => stages.push(args) }, timeoutMs: 1000 });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(typeof releaseHub, 'function');
+  releaseHub();
+  const result = await resultPromise;
+  assert.equal(typeof result.startFromStrategy, 'function');
+  assert.ok(stages.some(([name, details]) => name === 'creation_hub_readiness_confirmed' && details.moduleReady));
+});
