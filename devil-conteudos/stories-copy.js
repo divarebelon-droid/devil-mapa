@@ -101,7 +101,40 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
     async function retryStoryMessage(){const c=api.activeClient();if(!c||!api.user)return;const session=sessionFor(c);if(!session?.retry?.message||session.retry.running)return;const retry=session.retry,attachments=retryAttachmentsBySession.get(session.id)||[];retry.running=true;retry.status='running';retry.runtimeId=designRuntimeId;retry.attempts=Number(retry.attempts||0)+1;session.awaitingRevision=true;$('#storiesChatStatus').textContent='';$('#storiesThinking').hidden=false;save();renderChat();await processStoryPipeline(c,session,retry.message,attachments,retry.phase||'prepare')}
     async function retryDesignMessage(){const c=api.activeClient(),session=c&&sessionFor(c);if(!session?.design||session.retry?.running||session.awaitingRevision)return;const message=session.retry?.message||'';if(session.design.status==='generating'&&session.retry.status!=='running'){session.design.status='error';session.design.lastError='A solicitação anterior foi interrompida antes de concluir.'}session.retry.running=true;session.retry.status='running';session.retry.runtimeId=designRuntimeId;session.awaitingRevision=true;save();renderChat();$('#storiesThinking').hidden=false;try{await window.devilStoriesDesign.attachAttachments(session,retryAttachmentsBySession.get(session.id)||[]);await window.devilStoriesDesign.handleSend(session,message);retryAttachmentsBySession.delete(session.id);session.retry=null;session.pendingMessage='';session.awaitingRevision=false;save();await api.syncNow()}catch(error){session=sessionFor(c,true);if(hasAssistantReplyForMessage(session,message)){session.retry=null;session.pendingMessage='';session.awaitingRevision=false;save();await api.syncNow().catch(()=>{})}else{session.retry={...(session.retry||{}),phase:'design',message,status:'failed',running:false,attempts:Number(session.retry?.attempts||0)+1};session.awaitingRevision=false;session.design.lastError=String(error.technicalError||error.message||'Falha no ajuste visual.').slice(0,240);session.pipelineDiagnostics={...(session.pipelineDiagnostics||{}),failedStage:String(error.errorStage||'storiesDesignPatch'),httpStatus:Number(error.status||0),errorCode:String(error.errorCode||'design_action_failed'),technicalError:session.design.lastError,contentSessionId:session.id,profileId:session.profileId};save();if(isStoriesAdmin())console.warn('DEVIL Stories design retry failed',{status:session.pipelineDiagnostics.httpStatus,error_code:session.pipelineDiagnostics.errorCode,failed_stage:session.pipelineDiagnostics.failedStage,technical_error:session.design.lastError,content_session_id:session.id,profile_id:session.profileId})}}renderChat()}
     function createNewSession(c){if(!c||!api.user)return null;const state=app(),uid=String(api.user.uid||''),profileId=String(c.id),now=new Date().toISOString(),sessionId=api.uid();state.storySessions=state.storySessions||{};state.storySessions[profileId]=state.storySessions[profileId]||{};state.activeStorySessionIdByProfile=state.activeStorySessionIdByProfile||{};const session={id:sessionId,contentSessionId:sessionId,userId:uid,profileId,type:'stories',status:'draft_copy',strategicStage:'',initialMessage:'',messages:[],questionsAsked:[],answers:[],versions:[],sequenceId:null,creationBrief:{goal:'',topic:'',strategic_stage:'',audience_situation:'',offer_or_product:'',desired_cta:'',desired_story_count:0},selectedStoryId:'',theme:null,objective:null,product:null,offer:null,cta:null,episode:null,finalCopy:null,contextDiagnostics:null,memoryUsed:[],pendingMessage:'',pendingSequenceId:'',awaitingRevision:false,retry:null,restoredFromHistory:false,createdAt:now,updatedAt:now};state.storySessions[profileId][sessionId]=session;state.activeStorySessionIdByProfile[profileId]=sessionId;viewingSessionId=sessionId;resumeSession=null;historyOpen=false;$('#devilConversation').value='';$('#devilConversation').style.height='';$('#storiesChatStatus').textContent='';save();renderChat();$('#devilConversation').focus();return session}
-    function startFromStrategy({ profileId, sourceStrategy, recommendationIndex = null } = {}) {
+    async function openStoriesChatForStrategy() {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const openStoriesChat = window.devilCreationHub?.openStoriesChat;
+        if (typeof openStoriesChat === 'function') return !!openStoriesChat();
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+
+      // The Studio hub is loaded as a separate module. If a slow or interrupted
+      // module load left its API unavailable, keep the approved Stories route
+      // usable instead of stranding the user in Strategy Lab.
+      const format = $('#contentFormat');
+      const conversation = $('#storiesConversation');
+      const chatRoot = $('#devilChat');
+      const studio = $('#view-studio');
+      if (!format || !conversation || !chatRoot || !studio) return false;
+      format.value = 'stories';
+      format.dispatchEvent(new Event('change', { bubbles: true }));
+      const hub = $('#storiesCreationHub');
+      if (hub) hub.hidden = true;
+      const chatNav = $('.creation-chat-nav');
+      if (chatNav) chatNav.hidden = false;
+      conversation.hidden = false;
+      chatRoot.hidden = false;
+      chatRoot.classList.add('stories-conversation-mode');
+      studio.classList.remove('creation-hub-active');
+      $('.layout')?.classList.add('chat-active');
+      const modes = $('#studioCreationModes');
+      if (modes) modes.hidden = true;
+      const editor = $('#editor');
+      if (editor) editor.hidden = true;
+      return true;
+    }
+
+    async function startFromStrategy({ profileId, sourceStrategy, recommendationIndex = null } = {}) {
       const state = app();
       const uid = String(api.user?.uid || '');
       const pid = String(profileId || sourceStrategy?.profileId || '');
@@ -111,17 +144,17 @@ function storiesProfileContext(c){const id=String(c.id),state=app(),rows=(state.
       const linkedId = String(sourceStrategy.linkedContentSessionId || '');
       const linkedSession = linkedId ? state.storySessions?.[pid]?.[linkedId] : null;
       if (linkedSession && (!linkedSession.userId || String(linkedSession.userId) === uid) && (!linkedSession.profileId || String(linkedSession.profileId) === pid)) {
-        return openHistorySession({ sessionId: linkedSession.id, profileId: pid });
+        if (await openHistorySession({ sessionId: linkedSession.id, profileId: pid })) return true;
       }
       const linkedHistory = linkedId ? (state.history || []).find(item => item.kind === 'content' && (String(item.contentSessionId || item.sessionId || item.episode?.contentSessionId || '') === linkedId || String(item.id || '') === linkedId)) : null;
-      if (linkedHistory?.episode) return openHistorySession({ episode: linkedHistory.episode, sessionId: linkedHistory.contentSessionId || linkedHistory.sessionId || linkedId, profileId: pid });
+      if (linkedHistory?.episode && await openHistorySession({ episode: linkedHistory.episode, sessionId: linkedHistory.contentSessionId || linkedHistory.sessionId || linkedId, profileId: pid })) return true;
 
       // Keep the profile, studio route, and new Stories session aligned.
       state.activeClientId = pid;
       const profileSelect = $('#clientSelect');
       if (profileSelect) profileSelect.value = pid;
       api.setView('studio');
-      const opened = window.devilCreationHub?.openStoriesChat?.();
+      const opened = await openStoriesChatForStrategy();
       if (!opened) return false;
 
       const session = createNewSession(client);
