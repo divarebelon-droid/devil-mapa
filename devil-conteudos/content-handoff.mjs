@@ -193,6 +193,22 @@ export async function ensureStoriesModulesReady({ diagnostic, timeoutMs = 15000 
     diagnostic?.stage('stories_modules_wait_failed', { moduleReady: false, moduleState: String(window.__devilStoriesModuleState || 'failed'), errorName: String(error?.name || 'Error'), errorCode: String(error?.code || 'stories_module_load_failed'), errorMessage: safeHandoffError(error) });
     throw error;
   } finally { clearTimeout(timeoutId); }
+  const ensureHub = window.__devilEnsureCreationHubReady;
+  if (typeof ensureHub === 'function') {
+    diagnostic?.stage('creation_hub_readiness_wait_started', { moduleName: 'creation-hub DOM mount', moduleState: String(window.__devilCreationHubState || 'unknown') });
+    let hubTimeout;
+    try {
+      const hub = await Promise.race([
+        ensureHub(timeoutMs),
+        new Promise((_, reject) => { hubTimeout = setTimeout(() => reject(Object.assign(new Error('Creation hub readiness timeout'), { code: 'creation_hub_readiness_timeout' })), Math.max(1000, Number(timeoutMs) || 15000)); })
+      ]);
+      if (hub && !window.devilCreationHub) window.devilCreationHub = hub;
+      diagnostic?.stage('creation_hub_readiness_confirmed', { moduleReady: !!hub, moduleState: String(window.__devilCreationHubState || 'unknown') });
+    } catch (error) {
+      diagnostic?.stage('creation_hub_readiness_failed', { moduleReady: false, moduleState: String(window.__devilCreationHubState || 'failed'), errorName: String(error?.name || 'Error'), errorCode: String(error?.code || 'creation_hub_readiness_failed'), errorMessage: safeHandoffError(error) });
+      throw error;
+    } finally { clearTimeout(hubTimeout); }
+  }
   const ready = ['startHistoryBase', 'startFromStrategy'].every(key => typeof stories?.[key] === 'function')
     && typeof window.devilCreationHub?.openStoriesChat === 'function';
   diagnostic?.stage(ready ? 'stories_modules_ready' : 'stories_modules_incomplete', {

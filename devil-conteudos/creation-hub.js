@@ -260,5 +260,26 @@ function mount() {
   return true;
 }
 
-let attempts = 0;
-const timer = setInterval(() => { if (mount()) clearInterval(timer); else if (++attempts >= 200) { clearInterval(timer); window.__devilCreationHubState = 'unavailable'; resolveCreationHubReady(null); window.dispatchEvent(new CustomEvent('devil:creation-hub-failed')); } }, 50);
+function ensureCreationHubReady(timeoutMs = 15000) {
+  if (mount()) return Promise.resolve(window.devilCreationHub);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error = null) => {
+      if (settled) return;
+      settled = true;
+      observer.disconnect();
+      clearTimeout(timer);
+      if (error) reject(error); else resolve(window.devilCreationHub);
+    };
+    const observer = new MutationObserver(() => { if (mount()) finish(); });
+    const timer = setTimeout(() => finish(Object.assign(new Error('Creation hub DOM readiness timeout'), { code: 'creation_hub_dom_timeout' })), Math.max(1000, Number(timeoutMs) || 15000));
+    window.__devilCreationHubState = 'waiting-for-studio-dom';
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    if (mount()) finish();
+  });
+}
+
+window.__devilEnsureCreationHubReady = ensureCreationHubReady;
+const mountObserver = new MutationObserver(() => { if (mount()) mountObserver.disconnect(); });
+if (!mount()) mountObserver.observe(document.documentElement, { childList: true, subtree: true });
+window.addEventListener('devil:data-ready', () => { if (mount()) mountObserver.disconnect(); });
