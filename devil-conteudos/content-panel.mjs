@@ -17,8 +17,12 @@ export function contentBoardStatusLabel(status) {
   return STATUS_COLUMNS.find((column) => column.id === status)?.label || STATUS_COLUMNS[0].label;
 }
 
+export function contentBoardItemId(item) {
+  return String(item?.id || item?.sessionId || item?.contentSessionId || '');
+}
+
 export function contentBoardKey(item) {
-  return `${String(item?.clientId || '')}::${String(item?.id || item?.sessionId || '')}`;
+  return `${String(item?.clientId || '')}::${contentBoardItemId(item)}`;
 }
 
 export function statusFromContentChecklist(checks = {}) {
@@ -159,7 +163,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./content-panel.css?v=20261207-studio-fallback-v1', import.meta.url).href;
+  style.href = new URL('./content-panel.css?v=20261207-kanban-card-open-v1', import.meta.url).href;
   document.head.append(style);
 
   let selectedId = '';
@@ -188,7 +192,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     state.contentBoardMeta[key] = { ...state.contentBoardMeta[key], ...patch, updatedAt: new Date().toISOString() };
     save();
     render();
-    if (dialog.open && selectedId === item.id) openDetail(item.id);
+    if (dialog.open && selectedId === contentBoardItemId(item)) openDetail(selectedId);
   }
 
   function seriesFor(item, episode) {
@@ -298,17 +302,21 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   function renderCard(item) {
     const state = app();
     const episode = resolveContentBoardEpisode(item, state);
+    const itemId = contentBoardItemId(item);
     const status = statusFor(item);
     const checks = metadata(item).checks || {};
     const done = STEP_CHECKS.filter(([key]) => checks[key]).length;
     const objective = episode?.objective || item.requestText || '';
     const format = classifyContentBoardFormat(item, episode, resolveContentBoardSession(item, state));
-    return `<button class="content-board-card" type="button" draggable="true" data-board-open="${esc(item.id)}" data-board-item="${esc(item.id)}" aria-label="Abrir ${esc(item.title || episode?.theme || 'conteúdo')}">
+    return `<div class="content-board-card-shell">
+      <button class="content-board-card" type="button" data-board-open="${esc(itemId)}" aria-label="Abrir ${esc(item.title || episode?.theme || 'conteúdo')}">
       <span class="content-board-card-top"><span class="content-board-format">${esc(formatLabel(format))}</span><span class="content-board-date">${esc(formatDate(item.updatedAt || item.createdAt))}</span></span>
       <strong>${esc(item.title || episode?.theme || 'Conteúdo sem título')}</strong>
       <span class="content-board-card-objective">${esc(objective || 'Objetivo ainda não registrado.')}</span>
       <span class="content-board-card-footer"><span>${done}/${STEP_CHECKS.length} etapas</span><span class="content-board-open-label">Abrir tarefa →</span></span>
-    </button>`;
+      </button>
+      <span class="content-board-drag-handle" draggable="true" data-board-item="${esc(itemId)}" title="Arraste para mover de etapa" aria-hidden="true">⠿</span>
+    </div>`;
   }
 
   function render() {
@@ -345,15 +353,17 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         event.preventDefault();
         column.classList.remove('is-drop-target');
         const id = event.dataTransfer?.getData('text/plain');
-        const item = currentRows().items.find((row) => row.id === id);
+        const item = currentRows().items.find((row) => contentBoardItemId(row) === id);
         if (item && STATUS_COLUMNS.some((entry) => entry.id === column.dataset.boardStatus)) persist(item, { status: column.dataset.boardStatus });
       });
     });
-    root.querySelectorAll('[data-board-open]').forEach((button) => button.addEventListener('click', () => openDetail(button.dataset.boardOpen)));
+    root.querySelectorAll('[data-board-open]').forEach((button) => {
+      button.addEventListener('click', () => openDetail(button.dataset.boardOpen));
+    });
   }
 
   function openDetail(id) {
-    const item = currentRows().items.find((row) => row.id === id);
+    const item = currentRows().items.find((row) => contentBoardItemId(row) === id);
     if (!item) return;
     selectedId = id;
     const episode = resolveContentBoardEpisode(item, app());
@@ -405,4 +415,5 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   window.addEventListener('devil:design-approved', render);
   render();
 }
+
 

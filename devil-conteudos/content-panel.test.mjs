@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyContentBoardFormat,
+  contentBoardItemId,
   contentBoardKey,
   countContentBoardStatuses,
   hasContentBoardCopy,
@@ -46,6 +47,12 @@ test('task metadata is keyed by profile and history identity', () => {
   assert.notEqual(contentBoardKey({ clientId: 'profileA', id: 'x' }), contentBoardKey({ clientId: 'profileB', id: 'x' }));
 });
 
+test('task opening identity falls back to the persisted session id for legacy items', () => {
+  assert.equal(contentBoardItemId({ id: 'episode-1', sessionId: 'session-1' }), 'episode-1');
+  assert.equal(contentBoardItemId({ sessionId: 'session-1' }), 'session-1');
+  assert.equal(contentBoardItemId({ contentSessionId: 'content-session-1' }), 'content-session-1');
+});
+
 test('board chooses one newest complete copy per available format and hides empty legacy records', () => {
   const storiesOld = { id: 'ep-so', sessionId: 's-old', clientId: 'profileA', type: 'stories', updatedAt: '2026-12-01', episode: { id: 'ep-so', stories: [{ text: 'Copy antiga' }] } };
   const storiesNew = { id: 'ep-sn', sessionId: 's-new', clientId: 'profileA', type: 'stories', updatedAt: '2026-12-05', episode: { id: 'ep-sn', stories: [{ text: 'Copy nova' }] } };
@@ -75,4 +82,5 @@ test('Stories format is still found when an earlier field contains a generic for
     { type: 'content' }
   ), 'stories');
 });
+
 

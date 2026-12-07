@@ -2,7 +2,7 @@ import {selectProfileKnowledge,buildStrategyHistoryBase,canApproveKnowledge,save
 import {repairLegacyEncodingForDisplay} from './stories-design.mjs?v=20261206-devil-collection-02';
 import {isDevilStoriesCollectionEnabled} from './stories-collection.mjs?v=20261206-devil-collection-02';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs?v=20261201-history-index-v1';
-import {mountContentPanel} from './content-panel.mjs?v=20261207-strategy-lab-readable-v1';
+import {mountContentPanel} from './content-panel.mjs?v=20261207-kanban-card-open-v1';
 const $ = s => document.querySelector(s);
 const esc = v => { const n=document.createElement('span'); n.textContent=String(v||''); return n.innerHTML };
 const escDisplay = v => esc(repairLegacyEncodingForDisplay(v));
