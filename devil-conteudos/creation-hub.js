@@ -15,6 +15,9 @@ const UNAVAILABLE_COPY = {
 };
 
 let mounted = false;
+let resolveCreationHubReady;
+window.__devilCreationHubReady = new Promise(resolve => { resolveCreationHubReady = resolve; });
+window.__devilCreationHubState = 'waiting-for-studio-dom';
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -184,6 +187,9 @@ function mount() {
     show('chat');
     return true;
   };
+  window.__devilCreationHubState = 'ready';
+  resolveCreationHubReady(window.devilCreationHub);
+  window.dispatchEvent(new CustomEvent('devil:creation-hub-ready'));
 
   hub.addEventListener('click', event => {
     const networkCard = event.target.closest('[data-network]');
@@ -255,4 +261,4 @@ function mount() {
 }
 
 let attempts = 0;
-const timer = setInterval(() => { if (mount() || ++attempts >= 200) clearInterval(timer); }, 50);
+const timer = setInterval(() => { if (mount()) clearInterval(timer); else if (++attempts >= 200) { clearInterval(timer); window.__devilCreationHubState = 'unavailable'; resolveCreationHubReady(null); window.dispatchEvent(new CustomEvent('devil:creation-hub-failed')); } }, 50);
