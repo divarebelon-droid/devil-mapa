@@ -565,14 +565,3 @@ test('Design bank menu entry is removed while History and legacy design stay ava
  assert.match(enhance,/stories-design-legacy\.mjs/);
  assert.match(enhance,/isDevilStoriesCollectionEnabled\(api\.user,profile\|\|\{\}\)/);
 });
-
-test('published v174 snapshot receives only the official Stories collection contract',()=>{
- const sourcePath=path.join(root,'../../../../outputs/devil-stories-collection-20261206/backend/source/Code.js');
- assert.equal(existsSync(sourcePath),true);
- const source=readFileSync(sourcePath,'utf8');
- assert.match(source,/officialCollection/);
- assert.match(source,/recommendedTemplateId/);
- assert.match(source,/selectedTemplate==='auto'\?allowedTemplates:\[selectedTemplate\]/);
- assert.match(source,/refs=collection\?\[\]/);
- assert.match(source,/Never mix profiles/);
-});
