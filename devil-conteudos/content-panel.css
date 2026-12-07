@@ -72,3 +72,6 @@
 .content-board-copy textarea{min-height:110px;white-space:pre-wrap}
 .content-board-copy-missing{padding:12px;border-radius:10px;background:var(--panel2,#f5f4f2);color:var(--muted,#777);line-height:1.5}
 .content-board-detail-side>[data-board-strategy],.content-board-detail-side>[data-board-studio]{width:100%;white-space:normal;line-height:1.4}
+
+.content-board-action-status{margin:0;padding:10px 12px;border-left:3px solid var(--danger,#a31635);border-radius:8px;background:var(--surface,#faf9f7);color:var(--ink,#242220);font-size:14px;line-height:1.5}
+

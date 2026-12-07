@@ -52,7 +52,11 @@ export function resolveContentBoardEpisode(item, state) {
 }
 
 export function classifyContentBoardFormat(item, episode, session) {
-  const raw = String(episode?.brief?.contentFormat || episode?.contentFormat || episode?.format || session?.type || item?.contentFormat || '').toLowerCase();
+  const raw = [episode?.brief?.contentFormat, episode?.contentFormat, episode?.format, session?.type,
+    item?.contentFormat, item?.format, item?.type, item?.kind]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
   if (/stor(y|ies)/.test(raw)) return 'stories';
   if (/reel|short.?video/.test(raw)) return 'reel';
   if (/carousel|carrossel|slide/.test(raw)) return 'carousel';
@@ -155,7 +159,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
 
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./content-panel.css?v=20261206-content-panel-v4', import.meta.url).href;
+  style.href = new URL('./content-panel.css?v=20261207-studio-fallback-v1', import.meta.url).href;
   document.head.append(style);
 
   let selectedId = '';
@@ -241,10 +245,28 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         title: item.title || draft.theme || 'Stories',
         requestText: item.requestText || draft.objective || '',
       };
-      const opened = await window.devilStories?.startHistoryBase?.({ sourceSession, profileId: item.clientId });
+      let opened = false;
+      try {
+        opened = !!(await window.devilStories?.startHistoryBase?.({ sourceSession, profileId: item.clientId }));
+      } catch (error) {
+        console.warn('DEVIL content board could not open Stories in Studio', {
+          profileId: String(item.clientId || ''),
+          format,
+          errorName: String(error?.name || 'Error'),
+        });
+      }
       if (!opened) {
-        const status = $('#saveStatus');
-        if (status) status.textContent = 'Não consegui abrir esta copy no chat de Stories. A tarefa continua salva no painel.';
+        let status = detail.querySelector('[data-board-action-status]');
+        if (!status) {
+          status = document.createElement('p');
+          status.className = 'content-board-action-status';
+          status.dataset.boardActionStatus = '';
+          status.setAttribute('role', 'status');
+          status.setAttribute('aria-live', 'polite');
+          detail.append(status);
+        }
+        status.textContent = 'Nao consegui abrir o chat de Stories. A tarefa e a copy continuam salvas; tente novamente.';
+        if (!dialog.open) dialog.showModal();
       }
       return;
     }
@@ -383,3 +405,4 @@ export function mountContentPanel({ api, app, save, $, esc }) {
   window.addEventListener('devil:design-approved', render);
   render();
 }
+
