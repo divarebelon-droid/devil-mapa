@@ -2,8 +2,8 @@ import {selectProfileKnowledge,buildStrategyHistoryBase,canApproveKnowledge,save
 import {repairLegacyEncodingForDisplay} from './stories-design.mjs?v=20261206-devil-collection-02';
 import {isDevilStoriesCollectionEnabled} from './stories-collection.mjs?v=20261206-devil-collection-02';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs?v=20261201-history-index-v1';
-import {mountContentPanel} from './content-panel.mjs?v=20261208-clean-handoff-v1';
-import {createHandoffDiagnostic,ensureStoriesModulesReady,normaliseStorySource} from './content-handoff.mjs?v=20261208-clean-handoff-v1';
+import {mountContentPanel} from './content-panel.mjs?v=20261208-clean-handoff-v2';
+import {contentHandoffFingerprint,createHandoffDiagnostic,ensureStoriesModulesReady,nextHandoffOperation,normaliseStorySource} from './content-handoff.mjs?v=20261208-clean-handoff-v2';
 const $ = s => document.querySelector(s);
 const esc = v => { const n=document.createElement('span'); n.textContent=String(v||''); return n.innerHTML };
 const escDisplay = v => esc(repairLegacyEncodingForDisplay(v));
@@ -488,13 +488,13 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
   $('#runStrategy')?.addEventListener('click',()=>{const text=$('#strategyText').value.trim();if(text)sendStrategyTurn(text,{initial:true});else $('#strategyStatus').textContent='Conte o cenário e a decisão que você quer tomar.'});$('#strategySend')?.addEventListener('click',()=>{const text=$('#strategyReply').value.trim();if(text)sendStrategyTurn(text)});$('#strategyReply')?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#strategySend').click()}});
   $('#newStrategySession')?.addEventListener('click',()=>{startFreshStrategyConversation(strategyProfile?.value)});
   document.querySelector('.sidebar .nav')?.addEventListener('click',event=>{if(!event.target.closest('[data-view="strategyLab"]'))return;window.setTimeout(()=>startFreshStrategyConversation(strategyProfile?.value||api.activeClient()?.id),0)});
-  async function startStrategyProduction(session,recommendationIndex=null,diagnostic=null){
+  async function startStrategyProduction(session,recommendationIndex=null,diagnostic=null,operationId=''){
     const profileId=String(session?.profileId||''),client=(app().clients||[]).find(item=>String(item.id)===profileId),analysis=[...(session?.messages||[])].reverse().find(message=>message.analysis)?.analysis||{},recommendation=selectStrategyRecommendation(analysis,recommendationIndex);
     diagnostic?.stage('strategy_source_validated',{profileIdentified:!!client,profileMatch:!!client&&String(client.id)===profileId,userMatch:!!api.user&&(!session?.userId||String(session.userId)===String(api.user.uid)),strategyIdentified:!!session?.id,taskIdentified:!!(session?.sourceTaskId||session?.sourceContent?.taskId),format:'stories'});
     if(!api.user||!client||!session||(session.userId&&String(session.userId)!==String(api.user.uid))){diagnostic?.stage('strategy_source_rejected',{ok:false,reason:'authenticated_user_profile_or_session_mismatch'});return false;}
     const format=normalizeStrategyContentFormat(recommendation?.contentFormat);
     diagnostic?.stage('strategy_format_resolved',{format:format||'unknown',strategyIdentified:true});
-    if(format==='stories'){const stories=await ensureStoriesModulesReady({api,diagnostic});return !!(await stories.startFromStrategy({sourceStrategy:session,profileId,recommendationIndex,sourceContent:session.sourceContent||null,diagnostic}));}
+    if(format==='stories'){const stories=await ensureStoriesModulesReady({api,diagnostic});return !!(await stories.startFromStrategy({sourceStrategy:session,profileId,recommendationIndex,sourceContent:session.sourceContent||null,diagnostic,operationId}));}
     app().activeClientId=profileId;const profileSelect=$('#clientSelect');if(profileSelect){profileSelect.value=profileId;profileSelect.dispatchEvent(new Event('change',{bubbles:true}))}api.setView('studio');setCreationMode('chat');resetChat();
     if(format){const formatSelect=$('#contentFormat');if(formatSelect){formatSelect.value=format;formatSelect.dispatchEvent(new Event('change',{bubbles:true}))}}
     const direction=String(recommendation?.contentObjective||session.goal||'').trim(),brief=[recommendation?.action?'Ação recomendada: '+recommendation.action:'',recommendation?.contentTitle?'Tema sugerido: '+recommendation.contentTitle:'',recommendation?.contentAudience?'Público: '+recommendation.contentAudience:'',recommendation?.contentCta?'CTA desejado: '+recommendation.contentCta:'',recommendation?.storyCount?'Quantidade sugerida: '+recommendation.storyCount:'',analysis.summary?'Contexto da estratégia: '+analysis.summary:''].filter(Boolean);
@@ -510,9 +510,10 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     if(!session){if(status)status.textContent='Não encontrei a conversa estratégica aberta.';diagnostic.stage('strategy_session_missing',{ok:false,reason:'strategy_thread_not_resolved'});diagnostic.finish('failed');diagnostic.show(status?.parentElement||document.body);void diagnostic.flush();return}
     diagnostic.identify({profileId:String(session.profileId||''),strategySessionId:String(session.id||''),sourceContentSessionId:String(session.sourceContent?.sourceContentSessionId||session.sourceContent?.id||''),taskId:String(session.sourceContent?.taskId||session.sourceTaskId||'')});
     diagnostic.stage('strategy_session_identified',{strategyIdentified:true,profileIdentified:!!session.profileId,taskIdentified:!!(session.sourceContent?.taskId||session.sourceTaskId)});
+    const recommendationIndex=contentRecommendationIndex(session),source=session.sourceContent||{},recommendation=selectStrategyRecommendation((session.messages||[]).slice().reverse().find(message=>message.analysis)?.analysis||{} ,recommendationIndex);const fingerprint=contentHandoffFingerprint({userId:api.user?.uid,profileId:String(session.profileId||''),taskId:String(source.taskId||session.sourceTaskId||''),sourceContentSessionId:String(source.sourceContentSessionId||source.id||''),strategySessionId:String(session.id||''),recommendationIndex,sourceText:JSON.stringify({objective:source.objective||'',stories:source.episode?.stories||[],recommendation})});const operation=nextHandoffOperation(session.storiesStudioHandoff,{sourceFingerprint:fingerprint,uid:api.uid});session.storiesStudioHandoff=operation;save();diagnostic.stage('handoff_operation_identified',{requestId:operation.id,attempt:operation.attempts});
     button.disabled=true;if(status)status.textContent='Preparando a conversa de Stories...';
     try{
-      const recommendationIndex=contentRecommendationIndex(session),ok=await startStrategyProduction(session,recommendationIndex,diagnostic);
+      const ok=await startStrategyProduction(session,recommendationIndex,diagnostic,operation.id);operation.status=ok?'opened':'failed';operation.updatedAt=new Date().toISOString();session.storiesStudioHandoff=operation;save();
       if(ok){strategyHistoryRecord(session);diagnostic.stage('strategy_handoff_ui_opened',{ok:true,navigationReturned:true,activeView:document.querySelector('.view.active')?.id||'',format:'stories'});diagnostic.finish('opened');if(status)status.textContent='Cria\u00e7\u00e3o vinculada aberta no Est\u00fadio.';diagnostic.show(document.querySelector('#storiesConversation')||document.querySelector('#view-studio'))}
       else{const reason=String(window.devilStories?.lastHandoffError||'Não foi possível abrir o Estúdio. Sua conversa continua salva.');diagnostic.stage('strategy_handoff_returned_false',{ok:false,reason:'stories_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''});diagnostic.finish('failed');if(status)status.textContent=`${reason} Tente novamente pelo mesmo botão.`;diagnostic.show(status?.parentElement||document.body)}
     }catch(error){diagnostic.stage('strategy_handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_handoff_failed'),errorMessage:String(error?.message||'Falha no encaminhamento')});diagnostic.finish('failed',error);if(status)status.textContent='Não foi possível abrir o Estúdio. Sua conversa está salva; tente novamente.';diagnostic.show(status?.parentElement||document.body);console.warn('DEVIL strategy content handoff failed',{diagnosticId:diagnostic.id,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_handoff_failed').slice(0,80)})}
@@ -671,7 +672,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     const attempt=++storiesModuleAttempt;window.__devilStoriesModuleState='loading';
     storiesModulesPromise=withModuleTimeout((async()=>{
       const admin=String(api.user.email||'').trim().toLowerCase()==='divarebel.on@gmail.com';
-      const copyUrl='./stories-copy.js?v=20261208-copy-review-v1&attempt='+attempt;
+      const copyUrl='./stories-copy.js?v=20261208-copy-review-v2&attempt='+attempt;
       const load=admin?Promise.all([import(copyUrl),import('./stories-design.mjs?v=20261206-devil-collection-02'),import('./stories-design-legacy.mjs?v=20261206-legacy')]):Promise.all([import(copyUrl),import('./stories-design-legacy.mjs?v=20261206-legacy')]);
       const modules=await withModuleTimeout(load,12000,'stories_module_import_timeout');let legacy,official;
       if(admin){official=modules[1].mountStoriesDesign({api,app,save});legacy=modules[2].mountStoriesDesign({api,app,save})}else legacy=modules[1].mountStoriesDesign({api,app,save});
@@ -681,7 +682,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
       if(typeof ensureHub!=='function')throw Object.assign(Error('Creation hub readiness contract unavailable'),{code:'creation_hub_readiness_contract_missing'});
       await withModuleTimeout(ensureHub(12000),13000,'creation_hub_readiness_timeout');
       if(typeof window.devilStories?.startHistoryBase!=='function'||typeof window.devilStories?.startFromStrategy!=='function'||typeof window.devilCreationHub?.openStoriesChat!=='function')throw Object.assign(Error('Stories module contract incomplete'),{code:'stories_module_contract_incomplete'});
-      window.__devilStoriesModuleVersions={storiesCopy:'20261208-copy-review-v1',creationHub:'20261204-social-navigation-v2'};window.__devilStoriesModuleState='ready';return window.devilStories;
+      window.__devilStoriesModuleVersions={storiesCopy:'20261208-copy-review-v2',creationHub:'20261204-social-navigation-v2'};window.__devilStoriesModuleState='ready';return window.devilStories;
     })(),15000,'stories_modules_readiness_timeout').catch(error=>{window.__devilStoriesCopyMounted=false;window.__devilStoriesModuleState='failed';window.__devilStoriesModuleError={name:String(error?.name||'Error'),code:String(error?.code||'stories_module_load_failed')};storiesModulesPromise=null;console.error('DEVIL Stories modules failed to initialize',{errorName:String(error?.name||'Error'),errorCode:String(error?.code||'stories_module_load_failed')});throw error});
     return storiesModulesPromise;
   };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, waitForStoriesStudio } from './content-handoff.mjs';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
 
 test('admin handoff trace persists remotely and locally without copies, credentials, or raw exceptions', async () => {
   const memory = new Map();
@@ -125,7 +125,7 @@ test('Stories readiness requires visible Studio, matching identity, rendered cop
   const selectors = {
     '#view-studio': view,
     '#storiesConversation': visible,
-    '#storiesChatLog': { ...visible, textContent: 'Story one Story two' },
+    '#storiesChatLog': { ...visible, textContent: 'Story one Story two Recommendation context' },
     '#devilConversation': composer,
     '.view.active': { id: 'view-studio' }
   };
@@ -138,6 +138,54 @@ test('Stories readiness requires visible Studio, matching identity, rendered cop
   view.classList.contains = () => false;
   const hiddenStudio = await waitForStoriesStudio({ api, profileId: 'profile-1', userId: 'user-1', sessionId: 'session-1', taskId: 'task-1', strategySessionId: 'strategy-1', expectedStoryTexts: texts, timeoutMs: 0 });
   assert.equal(hiddenStudio.ok, false);
+});
+
+test('an existing handoff can resume a reviewed copy only when its original source version and lineage remain intact', async () => {
+  const view = { hidden: false, classList: { contains: name => name === 'active' }, getClientRects: () => [1] };
+  const visible = { hidden: false, getClientRects: () => [1] };
+  const sourceTexts = ['Original one', 'Original two'];
+  const revisedTexts = ['Revised one', 'Original two'];
+  const session = {
+    id: 'session-1', profileId: 'profile-1', userId: 'user-1', sourceTaskId: 'task-1', sourceContentSessionId: 'source-1', sourceStrategyId: 'strategy-1',
+    strategyContext: 'Recommendation context', historyBase: { sourceContentSessionId: 'source-1' }, versions: [{ episode: { stories: sourceTexts.map(text => ({ text })) } }],
+    messages: [], episode: { stories: revisedTexts.map(text => ({ text })) }
+  };
+  const selectors = {
+    '#view-studio': view,
+    '#storiesConversation': visible,
+    '#storiesChatLog': { ...visible, textContent: 'Revised one Original two Recommendation context' },
+    '#devilConversation': { disabled: false, getClientRects: () => [1] },
+    '.view.active': { id: 'view-studio' }
+  };
+  globalThis.document = { querySelector: selector => selectors[selector] || null };
+  const api = { app: { storySessions: { 'profile-1': { 'session-1': session } } } };
+  const resumed = await waitForStoriesStudio({ api, profileId: 'profile-1', userId: 'user-1', sessionId: 'session-1', taskId: 'task-1', strategySessionId: 'strategy-1', sourceContentSessionId: 'source-1', expectedStoryTexts: sourceTexts, allowReviewedCopy: true, timeoutMs: 0 });
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.sourceCopyRetained, true);
+  assert.equal(resumed.sourceOriginMatch, true);
+  assert.equal(resumed.strategyContextPresent, true);
+  session.historyBase = { sourceContentSessionId: 'different-source' };
+  const wrongLineage = await waitForStoriesStudio({ api, profileId: 'profile-1', userId: 'user-1', sessionId: 'session-1', taskId: 'task-1', strategySessionId: 'strategy-1', sourceContentSessionId: 'source-1', expectedStoryTexts: sourceTexts, allowReviewedCopy: true, timeoutMs: 0 });
+  assert.equal(wrongLineage.ok, false);
+});
+
+test('handoff operations reuse a failed retry id and mint a new id after success or a changed source', () => {
+  const base = { userId: 'user', profileId: 'profile', taskId: 'task', sourceContentSessionId: 'source', strategySessionId: 'strategy' };
+  const fingerprint = contentHandoffFingerprint({ ...base, sourceText: 'copy A' });
+  const otherFingerprint = contentHandoffFingerprint({ ...base, sourceText: 'copy B' });
+  let next = 0;
+  const uid = () => `handoff-${++next}`;
+  const first = nextHandoffOperation(null, { sourceFingerprint: fingerprint, uid });
+  const retry = nextHandoffOperation({ ...first, status: 'failed' }, { sourceFingerprint: fingerprint, uid });
+  assert.equal(retry.id, first.id);
+  assert.equal(retry.reused, true);
+  const nextAfterOpen = nextHandoffOperation({ ...retry, status: 'opened' }, { sourceFingerprint: fingerprint, uid });
+  assert.notEqual(nextAfterOpen.id, first.id);
+  const nextAfterCopyEdit = nextHandoffOperation({ ...retry, status: 'failed' }, { sourceFingerprint: otherFingerprint, uid });
+  assert.notEqual(nextAfterCopyEdit.id, first.id);
+  const keyBase = { userId: 'user', profileId: 'profile', taskId: 'task', sourceContentSessionId: 'source', strategySessionId: 'strategy' };
+  assert.equal(contentHandoffKey(keyBase), 'user::profile::task::source::strategy');
+  assert.notEqual(contentHandoffKey({ ...keyBase, operationId: first.id }), contentHandoffKey({ ...keyBase, operationId: nextAfterOpen.id }));
 });
 
 test('handoff retry finds the persisted session and never creates another one', () => {
