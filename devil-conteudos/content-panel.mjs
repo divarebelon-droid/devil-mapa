@@ -1,4 +1,4 @@
-import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-clean-handoff-v2';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-clean-handoff-v3';
 
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
