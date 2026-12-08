@@ -37,8 +37,11 @@ export function nextHandoffOperation(previous, { sourceFingerprint, uid } = {}) 
 }
 
 export function contentHandoffKey({ userId, profileId, taskId, sourceContentSessionId, strategySessionId = '', operationId = '' } = {}) {
-  const parts = [userId, profileId, taskId || sourceContentSessionId, sourceContentSessionId, strategySessionId, operationId].map(value => String(value || '').trim());
-  return parts.every(Boolean) ? parts.join('::') : '';
+  const parts = [userId, profileId, taskId || sourceContentSessionId, sourceContentSessionId, strategySessionId].map(value => String(value || '').trim());
+  if (!parts.every(Boolean)) return '';
+  const operation = String(operationId || '').trim();
+  if (operation) parts.push(operation);
+  return parts.join('::');
 }
 
 export function findExistingHandoffSession(sessions = {}, { handoffKey, userId, profileId } = {}) {

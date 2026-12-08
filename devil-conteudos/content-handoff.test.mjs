@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contentHandoffFingerprint, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
 
 test('admin handoff trace persists remotely and locally without copies, credentials, or raw exceptions', async () => {
   const memory = new Map();
@@ -183,6 +183,9 @@ test('handoff operations reuse a failed retry id and mint a new id after success
   assert.notEqual(nextAfterOpen.id, first.id);
   const nextAfterCopyEdit = nextHandoffOperation({ ...retry, status: 'failed' }, { sourceFingerprint: otherFingerprint, uid });
   assert.notEqual(nextAfterCopyEdit.id, first.id);
+  const keyBase = { userId: 'user', profileId: 'profile', taskId: 'task', sourceContentSessionId: 'source', strategySessionId: 'strategy' };
+  assert.equal(contentHandoffKey(keyBase), 'user::profile::task::source::strategy');
+  assert.notEqual(contentHandoffKey({ ...keyBase, operationId: first.id }), contentHandoffKey({ ...keyBase, operationId: nextAfterOpen.id }));
 });
 
 test('handoff retry finds the persisted session and never creates another one', () => {
