@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, mergeAdminHandoffDiagnostics, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, isHandoffDiagnosticMessage, mergeAdminHandoffDiagnostics, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
 
 test('general sync keeps remote diagnostic stages when the local snapshot is stale', () => {
   const remote = { run: { id: 'run', startedAt: '2026-12-08T12:00:00Z', result: 'opened', stages: [{ name: 'navigation_rendered' }] } };
@@ -68,6 +68,13 @@ test('administrator handoff traces remain persisted but are not rendered in the 
   assert.equal(appended, 0);
   assert.equal(remote.at(-1).persistence, 'local_and_remote');
   assert.equal(diagnostic.entry.result, 'opened');
+});
+
+test('legacy handoff trace messages are filtered from the Studio without removing persisted diagnostics', () => {
+  assert.equal(isHandoffDiagnosticMessage({ role: 'assistant', content: 'Rastreamento do encaminhamento (HF-abc-ABC123) · 20261207-handoff-diagnostics-v6' }), true);
+  assert.equal(isHandoffDiagnosticMessage({ role: 'assistant', handoffDiagnostic: true, content: 'diagnostic' }), true);
+  assert.equal(isHandoffDiagnosticMessage({ role: 'user', content: 'Rastreamento do encaminhamento (HF-abc-ABC123)' }), false);
+  assert.equal(isHandoffDiagnosticMessage({ role: 'assistant', content: 'A copy está pronta para revisar.' }), false);
 });
 
 test('diagnostic persistence failures retain the failed stage, safe backend code, and sanitized stack locally', async () => {

@@ -1,4 +1,4 @@
-import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-clean-handoff-v3';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-no-trace-v4';
 
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
@@ -261,8 +261,8 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         opened=!!opened&&!!readiness.ok;
         diagnostic.stage(opened?'handoff_interface_rendered':'handoff_interface_not_ready',{ok:opened,navigationReturned:!!readiness.viewVisible,sessionPersisted:!!api.app?.storySessions?.[String(item.clientId||'')]?.[activeId],destinationSessionId:activeId,activeView:readiness.activeView||''});
       }catch(error){failure=error;diagnostic.stage('handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_failed'),errorMessage:String(error?.message||'Falha ao abrir Stories')});}
-      if(!opened){let status=detail.querySelector('[data-board-action-status]');if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status)}status.textContent='Não foi possível abrir o Estúdio. A tarefa e a copy continuam salvas; tente novamente pelo botão Abrir no Estúdio.';if(!dialog.open)dialog.showModal();diagnostic.finish('failed',failure);diagnostic.show(detail);await diagnostic.flush()}
-      else{diagnostic.finish('opened');diagnostic.show(document.querySelector('#storiesConversation')||document.querySelector('#view-studio'));await diagnostic.flush()}
+      if(!opened){let status=detail.querySelector('[data-board-action-status]');if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status)}status.textContent='Não foi possível abrir o Estúdio. A tarefa e a copy continuam salvas; tente novamente pelo botão Abrir no Estúdio.';if(!dialog.open)dialog.showModal();diagnostic.finish('failed',failure);await diagnostic.flush()}
+      else{diagnostic.finish('opened');await diagnostic.flush()}
       operation.status=opened?'opened':'failed';operation.updatedAt=new Date().toISOString();state.contentBoardMeta[metaKey]={...(state.contentBoardMeta[metaKey]||{}),storiesStudioHandoff:operation};save();
       return;
     }    if (format !== 'unknown') {

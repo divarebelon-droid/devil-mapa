@@ -55,6 +55,12 @@ export function mergeAdminHandoffDiagnostics(remote = {}, incoming = {}) {
     .slice(0, 12));
 }
 
+export function isHandoffDiagnosticMessage(message) {
+  if (!message || message.role === 'user') return false;
+  return message.handoffDiagnostic === true || message.type === 'handoff_diagnostic' ||
+    /Rastreamento do encaminhamento\s*\(HF-[^)]+\)|20261207-handoff-diagnostics-v\d+/i.test(String(message.content || ''));
+}
+
 export function findExistingHandoffSession(sessions = {}, { handoffKey, userId, profileId } = {}) {
   if (!handoffKey || !userId || !profileId) return null;
   return Object.values(sessions || {}).find(item => item?.sourceHandoffKey === handoffKey
@@ -120,7 +126,7 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
   const entry = {
     id, source: String(source || 'unknown'), startedAt: new Date().toISOString(),
     frontendVersion: frontendVersion(), frontendModules: moduleVersions(),
-    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261208-clean-handoff-v3' },
+    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261208-no-trace-v4' },
     backendVersion: { state: 'Firebase Realtime Database SDK 13.1.0', copyApi: String(appState.backendVersion || appState.scriptVersion || `${HANDOFF_BACKEND_VERSION} configured; not called by handoff`) },
     taskId: String(taskId || ''), profileId: String(profileId || ''),
     sourceContentSessionId: String(sourceContentSessionId || ''), strategySessionId: String(strategySessionId || ''),
@@ -202,7 +208,7 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     persist();
   };
   const flush = () => persistenceQueue.catch(() => false);
-  // Forwarding diagnostics are persisted remotely for administrators, never rendered in the creation chat.
+  // Diagnostics are persisted separately and are never part of the creation UI.
   const show = () => {};
   return { id, enabled: admin, entry, stage, identify, finish, flush, show };
 }
@@ -247,7 +253,7 @@ export async function ensureStoriesModulesReady({ diagnostic, timeoutMs = 15000 
     && typeof window.devilCreationHub?.openStoriesChat === 'function';
   diagnostic?.stage(ready ? 'stories_modules_ready' : 'stories_modules_incomplete', {
     moduleReady: ready, moduleName: 'stories-copy + creation-hub', moduleState: ready ? 'ready' : String(window.__devilStoriesModuleState || 'incomplete'),
-    moduleVersion: 'stories-copy:20261208-copy-review-v3; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
+    moduleVersion: 'stories-copy:20261208-no-trace-v4; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
   });
   if (!ready) throw Object.assign(new Error('Stories module contract incomplete'), { code: 'stories_module_contract_incomplete' });
   return stories;
