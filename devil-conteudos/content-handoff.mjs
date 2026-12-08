@@ -36,7 +36,7 @@ export function findExistingHandoffSession(sessions = {}, { handoffKey, userId, 
 
 const HANDOFF_DIAGNOSTICS_KEY = 'devil.admin.handoff-diagnostics.v2';
 const HANDOFF_DIAGNOSTIC_ADMIN = 'divarebel.on@gmail.com';
-const HANDOFF_BACKEND_VERSION = 'v176';
+const HANDOFF_BACKEND_VERSION = 'v177';
 const HANDOFF_SAFE_DETAIL_KEYS = new Set([
   'ok', 'reason', 'format', 'hasCopy', 'storyCount', 'profileMatch', 'userMatch', 'taskMatch',
   'viewVisible', 'chatVisible', 'composerReady', 'strategyLoaded', 'backendCall', 'backendMs',
@@ -89,7 +89,7 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
   const entry = {
     id, source: String(source || 'unknown'), startedAt: new Date().toISOString(),
     frontendVersion: frontendVersion(), frontendModules: moduleVersions(),
-    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261207-handoff-diagnostics-v5' },
+    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261208-clean-handoff-v1' },
     backendVersion: { state: 'Firebase Realtime Database SDK 13.1.0', copyApi: String(appState.backendVersion || appState.scriptVersion || `${HANDOFF_BACKEND_VERSION} configured; not called by handoff`) },
     taskId: String(taskId || ''), profileId: String(profileId || ''),
     sourceContentSessionId: String(sourceContentSessionId || ''), strategySessionId: String(strategySessionId || ''),
@@ -171,37 +171,8 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
     persist();
   };
   const flush = () => persistenceQueue.catch(() => false);
-  const show = host => {
-    if (!admin || !host) return;
-    host.querySelectorAll(`[data-handoff-diagnostic="${id}"]`).forEach(node => node.remove());
-    const details = document.createElement('details');
-    details.className = 'devil-handoff-diagnostic';
-    details.dataset.handoffDiagnostic = id;
-    details.style.cssText = 'margin:12px 0;padding:8px 10px;border:1px solid #c9c3b9;border-radius:8px;font:12px/1.45 ui-monospace,monospace;overflow-wrap:anywhere';
-    const summary = document.createElement('summary');
-    summary.textContent = `Rastreamento do encaminhamento (${id}) · ${entry.frontendVersion}`;
-    const report = document.createElement('pre');
-    report.style.cssText = 'white-space:pre-wrap;max-height:320px;overflow:auto;margin:8px 0 0';
-    report.textContent = JSON.stringify(entry, null, 2);
-    const recent = document.createElement('button');
-    recent.type = 'button'; recent.className = 'button tiny'; recent.textContent = 'Carregar registros persistidos';
-    recent.onclick = async () => { recent.disabled = true; try { const rows = await api?.loadAdminHandoffDiagnostics?.(); report.textContent = JSON.stringify(rows || [], null, 2); } catch (error) { report.textContent = JSON.stringify({ errorCode: String(error?.code || error?.name || 'diagnostic_read_failed') }, null, 2); } finally { recent.disabled = false; } };
-    const controlled = document.createElement('button');
-    controlled.type = 'button'; controlled.className = 'button tiny'; controlled.textContent = 'Registrar falha controlada';
-    controlled.onclick = async () => {
-      controlled.disabled = true;
-      const test = createHandoffDiagnostic({ api, source: 'controlled-diagnostic-failure-test' });
-      const error = Object.assign(new Error('Controlled diagnostic failure test'), { code: 'controlled_test_failure' });
-      test.stage('controlled_test_started', { ok: true, runtimeVersion: test.entry.frontendVersion });
-      test.stage('controlled_failure_injected', { ok: false, errorName: error.name, errorCode: error.code, errorMessage: error.message });
-      test.finish('controlled_failure_recorded', error);
-      await test.flush();
-      report.textContent = JSON.stringify({ controlledFailureDiagnosticId: test.id, persistence: test.entry.persistence, exception: test.entry.exception, persistenceException: test.entry.persistenceException || null, stages: test.entry.stages }, null, 2);
-      controlled.disabled = false;
-    };
-    details.append(summary, recent, controlled, report);
-    host.append(details);
-  };
+  // Forwarding diagnostics are persisted remotely for administrators, never rendered in the creation chat.
+  const show = () => {};
   return { id, enabled: admin, entry, stage, identify, finish, flush, show };
 }
 
@@ -245,7 +216,7 @@ export async function ensureStoriesModulesReady({ diagnostic, timeoutMs = 15000 
     && typeof window.devilCreationHub?.openStoriesChat === 'function';
   diagnostic?.stage(ready ? 'stories_modules_ready' : 'stories_modules_incomplete', {
     moduleReady: ready, moduleName: 'stories-copy + creation-hub', moduleState: ready ? 'ready' : String(window.__devilStoriesModuleState || 'incomplete'),
-    moduleVersion: 'stories-copy:20261207-handoff-diagnostics-v3; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
+    moduleVersion: 'stories-copy:20261208-copy-review-v1; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
   });
   if (!ready) throw Object.assign(new Error('Stories module contract incomplete'), { code: 'stories_module_contract_incomplete' });
   return stories;
