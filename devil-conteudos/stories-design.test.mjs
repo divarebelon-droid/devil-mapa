@@ -558,6 +558,16 @@ test('main Stories generation uses official models and never loads inspiration r
  assert.match(source,/dataset\.storyTemplate/);assert.match(source,/storyTemplateThumbnail/);
 });
 
+test('manual Statement sends no photo assignments and localizes the known backend photo rejection',()=>{
+ const source=readFileSync(path.join(root,'stories-design.mjs'),'utf8');
+ const start=source.slice(source.indexOf('  async function start('),source.indexOf('  function interpret('));
+ assert.match(start,/manualTemplateId==='DS_003'\?\[\]/);
+ assert.match(start,/d\.technicalError=String\(error\.message/);
+ assert.match(start,/d\.lastError=userDesignError\(error\)/);
+ assert.match(source,/function userDesignError\(error\)/);
+ assert.match(source,/invalid or cross-profile photo assignment/i);
+});
+
 test('editorial photo crop and collection rules are rasterized using the same 1080x1920 canvas',()=>{
  const source=readFileSync(path.join(root,'stories-design.mjs'),'utf8');
  const stage=source.slice(source.indexOf('  function buildEditorCard('),source.indexOf('  function renderEditor('));

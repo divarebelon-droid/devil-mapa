@@ -791,6 +791,14 @@ export function mountStoriesDesign({api, app, save}) {
     persist(session);
   }
 
+  function userDesignError(error) {
+    const technical = String(error?.message || 'Falha ao montar o design');
+    if (/invalid or cross-profile photo assignment|one profile photo match is required/i.test(technical)) {
+      return 'N\u00e3o foi poss\u00edvel concluir a associa\u00e7\u00e3o de fotos. Sua copy est\u00e1 preservada; tente novamente.';
+    }
+    return technical.slice(0, 200);
+  }
+
   async function start(session, requestText='', options={}) {
     const d=session.design, c=client(); if(!d||!c||d.contentSessionId!==String(session.contentSessionId||session.id))throw Error('Esta etapa de design não corresponde à conversa aberta.');ensureFrozenCopy(session);
     if(String(c.id)!==String(session.profileId))throw Error('O perfil ativo não corresponde a esta criação.');
@@ -798,11 +806,17 @@ export function mountStoriesDesign({api, app, save}) {
     if(d.status==='generating')return;
     if(d.direction && d.stories.length&&!options.force){d.status='ready';renderEditor(session);return;}
     const manualTemplateId=getOfficialStoryTemplate(d.selectedTemplateId)?.id||'';
+    const previousDesignStatus=d.status;
     d.status='generating';d.lastError='';d.failedStage='design_initialization';
     try {
-      selectDesignGenerationId(d,{force:!!options.force,retry:!!options.retry,createId:api.uid});d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
+      const statementPhotoContract='statement-photo-free-v1';
+      const migratedFailedStatement=manualTemplateId==='DS_003'&&previousDesignStatus==='error'&&d.generationContractVersion!==statementPhotoContract;
+      if(migratedFailedStatement)d.generationId='';
+      selectDesignGenerationId(d,{force:!!options.force||migratedFailedStatement,retry:!!options.retry&&!migratedFailedStatement,createId:api.uid});
+      if(manualTemplateId==='DS_003')d.generationContractVersion=statementPhotoContract;
+      d.startedAt=new Date().toISOString();persist(session);renderEditor(session);
       d.failedStage='collection_selection';
-      const photoLibrary=rankDesignPhotos(photos(session),d.frozenCopy?.stories||[],[d.preferences,requestText].filter(Boolean).join(' '),24).map(item=>({assetId:String(item.id),name:String(item.name||'').slice(0,180),description:String(item.photoDescription||'').slice(0,600),tags:Array.isArray(item.photoTags)?item.photoTags.slice(0,12):[],category:String(item.photoCategory||'').slice(0,100)}));
+      const photoLibrary=manualTemplateId==='DS_003'?[]:rankDesignPhotos(photos(session),d.frozenCopy?.stories||[],[d.preferences,requestText].filter(Boolean).join(' '),24).map(item=>({assetId:String(item.id),name:String(item.name||'').slice(0,180),description:String(item.photoDescription||'').slice(0,600),tags:Array.isArray(item.photoTags)?item.photoTags.slice(0,12):[],category:String(item.photoCategory||'').slice(0,100)}));
       const objective=String(session.creationBrief?.goal||session.objective||d.frozenCopy?.objective||'');const input={client:{id:String(c.id),name:c.name,profile:c.profile||{}},brandIdentity:{colors:c.branding||{},fontFamily:c.branding?.fontFamily||'',instagramHandle:c.profile?.instagramHandle||''},contentFormat:'stories',storyCount:d.frozenCopy?.stories?.length||0,objective,stories:(d.frozenCopy?.stories||[]).map(item=>({id:item.id,headline:item.headline||'',text:textOf(item),point:item.point||'',interaction:item.interaction||'',visual:item.visual||''})),photoLibrary,officialCollection:{id:DEVIL_STORIES_COLLECTION_01.id,templates:DEVIL_STORIES_COLLECTION_01.templates.map(({id,name,description,photoMode,variants})=>({id,name,description,photoMode,variants:[...variants]}))},selectedTemplateId:manualTemplateId||'auto',designPreferences:String([manualTemplateId?'Use obrigatoriamente o modelo selecionado '+manualTemplateId+'.':'Escolha recommendedTemplateId entre DS_001, DS_002 e DS_003 com base na narrativa e no objetivo.',d.preferences,requestText].filter(Boolean).join('\n').slice(0,1600)),requestId:d.generationId};
       const profileContext={profileId:String(c.id),client:{id:String(c.id),name:c.name,profile:c.profile||{},products:c.products||[],services:c.services||[],offers:c.offers||[]}};
       d.failedStage='generation_request';
@@ -816,7 +830,7 @@ export function mountStoriesDesign({api, app, save}) {
       if(result.usage)d.usage.push({generationId:d.generationId,stage:'stories_design_direction',model:result.model||result.usage.model||'',inputTokens:Number(result.usage.input_tokens||0),outputTokens:Number(result.usage.output_tokens||0),totalTokens:Number(result.usage.total_tokens||0),at:new Date().toISOString()});
       session.messages.push({id:api.uid(),role:'assistant',content:'Montei os Stories com a coleção oficial e a identidade visual do seu perfil. A copy aprovada continua preservada; você pode editar cada peça aqui ou me pedir um ajuste pelo mesmo campo de mensagem.',designComponent:'editor'});
       d.failedStage='';renderEditor(session);try{await withDesignDeadline(persist(session),DESIGN_SYNC_TIMEOUT_MS*2+1000,'design_persistence_timeout','A sincronização do design excedeu o tempo limite.');}catch(error){d.lastError='Os Stories foram montados nesta tela, mas não consegui confirmar a sincronização agora. Mantenha esta sessão aberta; a copy aprovada foi preservada.';d.persistenceWarning=true;showStatus(document.querySelector('[data-design-editor="'+session.id+'"]'),d.lastError);console.warn('DEVIL Stories design persistence unconfirmed',{contentSessionId:session.id,errorCode:String(error.errorCode||'design_persistence_timeout')});}
-    } catch(error){d.status='error';d.generationPending=false;d.lastError=String(error.message||'Falha ao montar o design').slice(0,200);d.failedStage=d.failedStage||'design_direction';const chatStatus=document.querySelector('#storiesChatStatus');if(chatStatus)chatStatus.textContent=d.lastError;persist(session);throw error;}
+    } catch(error){d.status='error';d.generationPending=false;d.technicalError=String(error.message||'Falha ao montar o design').slice(0,200);d.lastError=userDesignError(error);d.failedStage=d.failedStage||'design_direction';const chatStatus=document.querySelector('#storiesChatStatus');if(chatStatus)chatStatus.textContent=d.lastError;persist(session);throw error;}
   }
 
   function interpret(session, message) {
