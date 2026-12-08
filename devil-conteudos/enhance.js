@@ -2,8 +2,8 @@ import {selectProfileKnowledge,buildStrategyHistoryBase,canApproveKnowledge,save
 import {repairLegacyEncodingForDisplay} from './stories-design.mjs?v=20261206-devil-collection-02';
 import {isDevilStoriesCollectionEnabled} from './stories-collection.mjs?v=20261206-devil-collection-02';
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs?v=20261201-history-index-v1';
-import {mountContentPanel} from './content-panel.mjs?v=20261207-handoff-diagnostics-v3';
-import {createHandoffDiagnostic,ensureStoriesModulesReady,normaliseStorySource} from './content-handoff.mjs?v=20261207-handoff-diagnostics-v5';
+import {mountContentPanel} from './content-panel.mjs?v=20261208-clean-handoff-v1';
+import {createHandoffDiagnostic,ensureStoriesModulesReady,normaliseStorySource} from './content-handoff.mjs?v=20261208-clean-handoff-v1';
 const $ = s => document.querySelector(s);
 const esc = v => { const n=document.createElement('span'); n.textContent=String(v||''); return n.innerHTML };
 const escDisplay = v => esc(repairLegacyEncodingForDisplay(v));
@@ -507,15 +507,15 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     const status=$('#strategyFollowupStatus'),diagnostic=createHandoffDiagnostic({api,source:'strategy-lab-to-stories-studio'});
     diagnostic.stage('click_event_received',{format:'stories',runtimeVersion:diagnostic.entry.frontendVersion});
     const session=strategySessionShownInThread();
-    if(!session){if(status)status.textContent=`N\u00e3o encontrei a conversa estrat\u00e9gica aberta. C\u00f3digo ${diagnostic.id}.`;diagnostic.stage('strategy_session_missing',{ok:false,reason:'strategy_thread_not_resolved'});diagnostic.finish('failed');diagnostic.show(status?.parentElement||document.body);void diagnostic.flush();return}
+    if(!session){if(status)status.textContent='Não encontrei a conversa estratégica aberta.';diagnostic.stage('strategy_session_missing',{ok:false,reason:'strategy_thread_not_resolved'});diagnostic.finish('failed');diagnostic.show(status?.parentElement||document.body);void diagnostic.flush();return}
     diagnostic.identify({profileId:String(session.profileId||''),strategySessionId:String(session.id||''),sourceContentSessionId:String(session.sourceContent?.sourceContentSessionId||session.sourceContent?.id||''),taskId:String(session.sourceContent?.taskId||session.sourceTaskId||'')});
     diagnostic.stage('strategy_session_identified',{strategyIdentified:true,profileIdentified:!!session.profileId,taskIdentified:!!(session.sourceContent?.taskId||session.sourceTaskId)});
     button.disabled=true;if(status)status.textContent='Preparando a conversa de Stories...';
     try{
       const recommendationIndex=contentRecommendationIndex(session),ok=await startStrategyProduction(session,recommendationIndex,diagnostic);
       if(ok){strategyHistoryRecord(session);diagnostic.stage('strategy_handoff_ui_opened',{ok:true,navigationReturned:true,activeView:document.querySelector('.view.active')?.id||'',format:'stories'});diagnostic.finish('opened');if(status)status.textContent='Cria\u00e7\u00e3o vinculada aberta no Est\u00fadio.';diagnostic.show(document.querySelector('#storiesConversation')||document.querySelector('#view-studio'))}
-      else{const reason=String(window.devilStories?.lastHandoffError||'N\u00e3o foi poss\u00edvel abrir o Est\u00fadio. Sua conversa continua salva.'),suffix=diagnostic.enabled?` C\u00f3digo ${diagnostic.id}.`:'';diagnostic.stage('strategy_handoff_returned_false',{ok:false,reason:'stories_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''});diagnostic.finish('failed');if(status)status.textContent=`${reason} Tente novamente pelo mesmo bot\u00e3o.${suffix}`;diagnostic.show(status?.parentElement||document.body)}
-    }catch(error){const suffix=diagnostic.enabled?` C\u00f3digo ${diagnostic.id}.`:'';diagnostic.stage('strategy_handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_handoff_failed'),errorMessage:String(error?.message||'Falha no encaminhamento')});diagnostic.finish('failed',error);if(status)status.textContent=`N\u00e3o foi poss\u00edvel abrir o Est\u00fadio. Sua conversa est\u00e1 salva; tente novamente.${suffix}`;diagnostic.show(status?.parentElement||document.body);console.warn('DEVIL strategy content handoff failed',{diagnosticId:diagnostic.id,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_handoff_failed').slice(0,80)})}
+      else{const reason=String(window.devilStories?.lastHandoffError||'Não foi possível abrir o Estúdio. Sua conversa continua salva.');diagnostic.stage('strategy_handoff_returned_false',{ok:false,reason:'stories_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''});diagnostic.finish('failed');if(status)status.textContent=`${reason} Tente novamente pelo mesmo botão.`;diagnostic.show(status?.parentElement||document.body)}
+    }catch(error){diagnostic.stage('strategy_handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_handoff_failed'),errorMessage:String(error?.message||'Falha no encaminhamento')});diagnostic.finish('failed',error);if(status)status.textContent='Não foi possível abrir o Estúdio. Sua conversa está salva; tente novamente.';diagnostic.show(status?.parentElement||document.body);console.warn('DEVIL strategy content handoff failed',{diagnosticId:diagnostic.id,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'strategy_handoff_failed').slice(0,80)})}
     finally{button.disabled=false;await diagnostic.flush()}
   },true);
   $('#strategyHistoryList')?.addEventListener('click',e=>{const contentButton=e.target.closest('[data-strategy-content]');if(contentButton){const row=(app().strategyHistory||[]).find(x=>x.id===contentButton.dataset.strategyContent),linked=findLinkedContentSession(row,app().storySessions||{});if(linked){window.devilStories?.openHistorySession({sessionId:linked.id,profileId:linked.profileId});return}const content=(app().history||[]).find(item=>item.id===row?.linkedContentEpisodeId||item.contentSessionId===row?.linkedContentSessionId||item.sessionId===row?.linkedContentSessionId);if(content)api.openEpisode(content.episode||content);return}const button=e.target.closest('[data-strategy-open]');if(button)openStrategySession({sessionId:button.dataset.strategyOpen,profileId:strategyProfile?.value})});
@@ -671,7 +671,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     const attempt=++storiesModuleAttempt;window.__devilStoriesModuleState='loading';
     storiesModulesPromise=withModuleTimeout((async()=>{
       const admin=String(api.user.email||'').trim().toLowerCase()==='divarebel.on@gmail.com';
-      const copyUrl='./stories-copy.js?v=20261207-handoff-diagnostics-v3&attempt='+attempt;
+      const copyUrl='./stories-copy.js?v=20261208-copy-review-v1&attempt='+attempt;
       const load=admin?Promise.all([import(copyUrl),import('./stories-design.mjs?v=20261206-devil-collection-02'),import('./stories-design-legacy.mjs?v=20261206-legacy')]):Promise.all([import(copyUrl),import('./stories-design-legacy.mjs?v=20261206-legacy')]);
       const modules=await withModuleTimeout(load,12000,'stories_module_import_timeout');let legacy,official;
       if(admin){official=modules[1].mountStoriesDesign({api,app,save});legacy=modules[2].mountStoriesDesign({api,app,save})}else legacy=modules[1].mountStoriesDesign({api,app,save});
@@ -681,7 +681,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
       if(typeof ensureHub!=='function')throw Object.assign(Error('Creation hub readiness contract unavailable'),{code:'creation_hub_readiness_contract_missing'});
       await withModuleTimeout(ensureHub(12000),13000,'creation_hub_readiness_timeout');
       if(typeof window.devilStories?.startHistoryBase!=='function'||typeof window.devilStories?.startFromStrategy!=='function'||typeof window.devilCreationHub?.openStoriesChat!=='function')throw Object.assign(Error('Stories module contract incomplete'),{code:'stories_module_contract_incomplete'});
-      window.__devilStoriesModuleVersions={storiesCopy:'20261207-handoff-diagnostics-v3',creationHub:'20261204-social-navigation-v2'};window.__devilStoriesModuleState='ready';return window.devilStories;
+      window.__devilStoriesModuleVersions={storiesCopy:'20261208-copy-review-v1',creationHub:'20261204-social-navigation-v2'};window.__devilStoriesModuleState='ready';return window.devilStories;
     })(),15000,'stories_modules_readiness_timeout').catch(error=>{window.__devilStoriesCopyMounted=false;window.__devilStoriesModuleState='failed';window.__devilStoriesModuleError={name:String(error?.name||'Error'),code:String(error?.code||'stories_module_load_failed')};storiesModulesPromise=null;console.error('DEVIL Stories modules failed to initialize',{errorName:String(error?.name||'Error'),errorCode:String(error?.code||'stories_module_load_failed')});throw error});
     return storiesModulesPromise;
   };

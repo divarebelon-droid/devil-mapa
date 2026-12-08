@@ -1,4 +1,4 @@
-import { contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, waitForStoriesStudio } from './content-handoff.mjs?v=20261207-handoff-diagnostics-v3';
+import { contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-clean-handoff-v1';
 
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
@@ -259,8 +259,7 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         opened=!!opened&&!!readiness.ok;
         diagnostic.stage(opened?'handoff_interface_rendered':'handoff_interface_not_ready',{ok:opened,navigationReturned:!!readiness.viewVisible,sessionPersisted:!!api.app?.storySessions?.[String(item.clientId||'')]?.[activeId],destinationSessionId:activeId,activeView:readiness.activeView||''});
       }catch(error){failure=error;diagnostic.stage('handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_failed'),errorMessage:String(error?.message||'Falha ao abrir Stories')});}
-      const suffix=diagnostic.enabled?` Código ${diagnostic.id}.`:'';
-      if(!opened){let status=detail.querySelector('[data-board-action-status]');if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status)}status.textContent=`Não foi possível abrir o Estúdio. A tarefa e a copy continuam salvas; tente novamente pelo botão Abrir no Estúdio.${suffix}`;if(!dialog.open)dialog.showModal();diagnostic.finish('failed',failure);diagnostic.show(detail);await diagnostic.flush()}
+      if(!opened){let status=detail.querySelector('[data-board-action-status]');if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status)}status.textContent='Não foi possível abrir o Estúdio. A tarefa e a copy continuam salvas; tente novamente pelo botão Abrir no Estúdio.';if(!dialog.open)dialog.showModal();diagnostic.finish('failed',failure);diagnostic.show(detail);await diagnostic.flush()}
       else{diagnostic.finish('opened');diagnostic.show(document.querySelector('#storiesConversation')||document.querySelector('#view-studio'));await diagnostic.flush()}
       return;
     }    if (format !== 'unknown') {

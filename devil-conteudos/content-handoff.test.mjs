@@ -20,7 +20,7 @@ test('admin handoff trace persists remotely and locally without copies, credenti
   await diagnostic.flush();
   const saved = JSON.parse(memory.get('devil.admin.handoff-diagnostics.v2'))[0];
   assert.equal(saved.frontendVersion, 'handoff-test');
-  assert.equal(saved.backendVersion.copyApi, 'v176 configured; not called by handoff');
+  assert.equal(saved.backendVersion.copyApi, 'v177 configured; not called by handoff');
   assert.equal(saved.stages[0].storyCount, 7);
   assert.equal('privateCopy' in saved.stages[0], false);
   assert.match(saved.exception.message, /withheld/);
@@ -40,6 +40,26 @@ test('non-admin handoff trace is inert', () => {
   diagnostic.finish('opened');
   assert.equal(diagnostic.enabled, false);
   assert.equal(memory.size, 0);
+});
+
+test('administrator handoff traces remain persisted but are not rendered in the creation interface', async () => {
+  const memory = new Map();
+  const remote = [];
+  let appended = 0;
+  globalThis.localStorage = { getItem: key => memory.get(key) || null, setItem: (key, value) => memory.set(key, value) };
+  globalThis.window = {};
+  globalThis.document = { scripts: [] };
+  const diagnostic = createHandoffDiagnostic({
+    api: { user: { email: 'divarebel.on@gmail.com' }, app: {}, persistAdminHandoffDiagnostic: async entry => { remote.push(structuredClone(entry)); return true; } },
+    source: 'panel-to-studio'
+  });
+  diagnostic.stage('studio_opened', { ok: true });
+  diagnostic.show({ append: () => { appended++; } });
+  diagnostic.finish('opened');
+  await diagnostic.flush();
+  assert.equal(appended, 0);
+  assert.equal(remote.at(-1).persistence, 'local_and_remote');
+  assert.equal(diagnostic.entry.result, 'opened');
 });
 
 test('diagnostic persistence failures retain the failed stage, safe backend code, and sanitized stack locally', async () => {
