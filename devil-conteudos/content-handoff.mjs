@@ -20,8 +20,24 @@ export function normaliseStorySource(source, { profileId, userId } = {}) {
   };
 }
 
-export function contentHandoffKey({ userId, profileId, taskId, sourceContentSessionId, strategySessionId = '' } = {}) {
-  const parts = [userId, profileId, taskId || sourceContentSessionId, sourceContentSessionId, strategySessionId].map(value => String(value || '').trim());
+export function contentHandoffFingerprint({ userId, profileId, taskId, sourceContentSessionId, strategySessionId = '', recommendationIndex = '', sourceText = '' } = {}) {
+  const raw = [userId, profileId, taskId || sourceContentSessionId, sourceContentSessionId, strategySessionId, recommendationIndex, sourceText].map(value => String(value || '').trim()).join('\u001f');
+  let hash = 2166136261;
+  for (let index = 0; index < raw.length; index += 1) hash = Math.imul(hash ^ raw.charCodeAt(index), 16777619);
+  return `hf1-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function nextHandoffOperation(previous, { sourceFingerprint, uid } = {}) {
+  if (typeof uid !== 'function') throw new TypeError('A handoff operation needs an id generator.');
+  const fingerprint = String(sourceFingerprint || '');
+  if (previous?.id && previous.sourceFingerprint === fingerprint && ['pending', 'failed'].includes(previous.status)) {
+    return { ...previous, status: 'pending', attempts: Number(previous.attempts || 0) + 1, reused: true, updatedAt: new Date().toISOString() };
+  }
+  return { id: String(uid()), sourceFingerprint: fingerprint, status: 'pending', attempts: 1, reused: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+}
+
+export function contentHandoffKey({ userId, profileId, taskId, sourceContentSessionId, strategySessionId = '', operationId = '' } = {}) {
+  const parts = [userId, profileId, taskId || sourceContentSessionId, sourceContentSessionId, strategySessionId, operationId].map(value => String(value || '').trim());
   return parts.every(Boolean) ? parts.join('::') : '';
 }
 
@@ -43,7 +59,8 @@ const HANDOFF_SAFE_DETAIL_KEYS = new Set([
   'backendVersion', 'backendHttpStatus', 'errorName', 'errorCode', 'errorMessage',
   'destinationSessionId', 'activeView', 'copyPreserved', 'sourceContentSessionId', 'strategySessionId',
   'moduleReady', 'moduleName', 'moduleVersion', 'moduleState', 'sessionPersisted', 'navigationReturned',
-  'profileIdentified', 'taskIdentified', 'strategyIdentified', 'requestId', 'runtimeVersion', 'attempt'
+  'profileIdentified', 'taskIdentified', 'strategyIdentified', 'requestId', 'runtimeVersion', 'attempt',
+  'conversationCopyPresent', 'strategyContextPresent', 'sourceCopyRetained', 'sourceOriginMatch'
 ]);
 
 function safeHandoffError(error) {
@@ -89,7 +106,7 @@ export function createHandoffDiagnostic({ api, source, taskId = '', profileId = 
   const entry = {
     id, source: String(source || 'unknown'), startedAt: new Date().toISOString(),
     frontendVersion: frontendVersion(), frontendModules: moduleVersions(),
-    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261208-clean-handoff-v1' },
+    moduleVersions: { storiesCopy: 'not-yet-initialized', creationHub: String(window.__devilCreationHubState || 'not-yet-initialized'), ...(window.__devilStoriesModuleVersions || {}), contentHandoff: '20261208-clean-handoff-v2' },
     backendVersion: { state: 'Firebase Realtime Database SDK 13.1.0', copyApi: String(appState.backendVersion || appState.scriptVersion || `${HANDOFF_BACKEND_VERSION} configured; not called by handoff`) },
     taskId: String(taskId || ''), profileId: String(profileId || ''),
     sourceContentSessionId: String(sourceContentSessionId || ''), strategySessionId: String(strategySessionId || ''),
@@ -216,13 +233,13 @@ export async function ensureStoriesModulesReady({ diagnostic, timeoutMs = 15000 
     && typeof window.devilCreationHub?.openStoriesChat === 'function';
   diagnostic?.stage(ready ? 'stories_modules_ready' : 'stories_modules_incomplete', {
     moduleReady: ready, moduleName: 'stories-copy + creation-hub', moduleState: ready ? 'ready' : String(window.__devilStoriesModuleState || 'incomplete'),
-    moduleVersion: 'stories-copy:20261208-copy-review-v1; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
+    moduleVersion: 'stories-copy:20261208-copy-review-v2; creation-hub:20261204-social-navigation-v2', backendMs: Math.round(performance.now() - started)
   });
   if (!ready) throw Object.assign(new Error('Stories module contract incomplete'), { code: 'stories_module_contract_incomplete' });
   return stories;
 }
 
-export async function waitForStoriesStudio({ api, profileId, userId, sessionId, taskId = '', strategySessionId = '', expectedStoryTexts = null, timeoutMs = 6000 } = {}) {
+export async function waitForStoriesStudio({ api, profileId, userId, sessionId, taskId = '', strategySessionId = '', sourceContentSessionId = '', expectedStoryTexts = null, allowReviewedCopy = false, timeoutMs = 6000 } = {}) {
   const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
   let snapshot = null;
   do {
@@ -241,16 +258,26 @@ export async function waitForStoriesStudio({ api, profileId, userId, sessionId, 
     const taskMatch = !taskId || String(session?.sourceTaskId || '') === String(taskId);
     const strategyMatch = !strategySessionId || String(session?.sourceStrategyId || '') === String(strategySessionId);
     const storyTexts = Array.isArray(session?.episode?.stories) ? session.episode.stories.map(story => String(story?.text || story?.copy || '')) : [];
-    const copyPreserved = storyTexts.length > 0 && storyTexts.every(text => text.trim())
-      && (!Array.isArray(expectedStoryTexts) || (expectedStoryTexts.length === storyTexts.length && expectedStoryTexts.every((text, index) => String(text || '') === storyTexts[index])));
+    const currentCopyMatches = !Array.isArray(expectedStoryTexts) || (expectedStoryTexts.length === storyTexts.length && expectedStoryTexts.every((text, index) => String(text || '') === storyTexts[index]));
+    const priorSourceCopyMatches = !!allowReviewedCopy && Array.isArray(expectedStoryTexts)
+      && String(session?.sourceContentSessionId || '') === String(sourceContentSessionId || '')
+      && String(session?.historyBase?.sourceContentSessionId || '') === String(sourceContentSessionId || '')
+      && (session?.versions || []).some(version => {
+        const versionStories = Array.isArray(version?.episode?.stories) ? version.episode.stories : [];
+        return versionStories.length === expectedStoryTexts.length
+          && expectedStoryTexts.every((text, index) => String(text || '') === String(versionStories[index]?.text || versionStories[index]?.copy || ''));
+      });
+    const sourceCopyRetained = !Array.isArray(expectedStoryTexts) || currentCopyMatches || priorSourceCopyMatches;
+    const copyPreserved = storyTexts.length > 0 && storyTexts.every(text => text.trim()) && sourceCopyRetained;
     const renderedText = String(storyLog?.textContent || '').replace(/\s+/g, ' ').trim();
     const conversationCopyPresent = copyPreserved && storyTexts.every(text => renderedText.includes(String(text || '').replace(/\s+/g, ' ').trim()));
-    const strategyContextPresent = !strategySessionId || (String(session?.strategyContext || '').trim().length > 0
-      && (session?.messages || []).some(message => String(message?.sourceStrategyId || '') === String(strategySessionId)));
+    const context = String(session?.strategyContext || '').replace(/\s+/g, ' ').trim();
+    const strategyContextPresent = !strategySessionId || (strategyMatch && context.length > 0 && renderedText.includes(context));
     snapshot = {
       ok: viewVisible && chatVisible && composerReady && profileMatch && userMatch && taskMatch && strategyMatch && copyPreserved && conversationCopyPresent && strategyContextPresent,
       viewVisible, chatVisible, composerReady, profileMatch, userMatch, taskMatch, strategyLoaded: strategyMatch,
-      copyPreserved, conversationCopyPresent, strategyContextPresent, storyCount: session?.episode?.stories?.length || 0,
+      copyPreserved, sourceCopyRetained, sourceOriginMatch: !allowReviewedCopy || (!!sourceContentSessionId && String(session?.sourceContentSessionId || '') === String(sourceContentSessionId) && String(session?.historyBase?.sourceContentSessionId || '') === String(sourceContentSessionId)),
+      conversationCopyPresent, strategyContextPresent, storyCount: session?.episode?.stories?.length || 0,
       destinationSessionId: String(session?.id || sessionId || ''),
       activeView: document.querySelector('.view.active')?.id || ''
     };

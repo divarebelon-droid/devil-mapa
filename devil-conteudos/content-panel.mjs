@@ -1,4 +1,4 @@
-import { contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-clean-handoff-v1';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs?v=20261208-clean-handoff-v2';
 
 const STATUS_COLUMNS = [
   { id: 'to-produce', label: 'Para produzir', color: 'sage' },
@@ -240,12 +240,14 @@ export function mountContentPanel({ api, app, save, $, esc }) {
     const format = classifyContentBoardFormat(item, episode, session);
     if (format === 'stories') {
       const taskId=String(item.id||item.sessionId||item.contentSessionId||''),sourceContentSessionId=String(session?.id||item.sessionId||item.contentSessionId||''),diagnostic=createHandoffDiagnostic({api,source:'content-panel-to-stories-studio',taskId,profileId:String(item.clientId||''),sourceContentSessionId});
+      const state=app();state.contentBoardMeta=state.contentBoardMeta&&typeof state.contentBoardMeta==='object'?state.contentBoardMeta:{};const metaKey=contentBoardKey(item);const operation=nextHandoffOperation(state.contentBoardMeta[metaKey]?.storiesStudioHandoff,{sourceFingerprint:contentHandoffFingerprint({userId:api.user?.uid,profileId:String(item.clientId||''),taskId,sourceContentSessionId,sourceText:JSON.stringify({objective:draft.objective,stories:draft.stories||[]})}),uid:api.uid});state.contentBoardMeta[metaKey]={...(state.contentBoardMeta[metaKey]||{}),storiesStudioHandoff:operation};save();
+      diagnostic.stage('handoff_operation_identified',{requestId:operation.id,attempt:operation.attempts});
       diagnostic.stage('click_event_received',{format,hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0,runtimeVersion:diagnostic.entry.frontendVersion});
       diagnostic.identify({taskId,profileId:String(item.clientId||''),sourceContentSessionId});
       diagnostic.stage('panel_source_identified',{profileIdentified:!!item.clientId,taskIdentified:!!taskId,sourceContentSessionId,hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0});
       dialog.close();
       const sourceSession={...(session||{}),id:sourceContentSessionId||taskId,userId:String(api.user?.uid||session?.userId||''),profileId:String(item.clientId),sourceTaskId:taskId,sourceContentSessionId,format:'stories',type:'stories',episode:draft,carryCopyForReview:true,title:item.title||draft.theme||'Stories',requestText:item.requestText||draft.objective||''};
-      sourceSession.handoffKey=contentHandoffKey({userId:sourceSession.userId,profileId:sourceSession.profileId,taskId:sourceSession.sourceTaskId,sourceContentSessionId:sourceSession.sourceContentSessionId});
+      sourceSession.handoffKey=contentHandoffKey({userId:sourceSession.userId,profileId:sourceSession.profileId,taskId:sourceSession.sourceTaskId,sourceContentSessionId:sourceSession.sourceContentSessionId,operationId:operation.id});
       diagnostic.stage('handoff_payload_validated',{format:sourceSession.format,profileMatch:!!api.user&&!!sourceSession.profileId, userMatch:!!api.user&&String(sourceSession.userId)===String(api.user.uid),hasCopy:Array.isArray(draft?.stories)&&draft.stories.length>0,storyCount:draft?.stories?.length||0,taskIdentified:!!taskId});
       let opened=false,readiness={ok:false,reason:'handoff_not_started'},failure=null;
       try{
@@ -254,13 +256,14 @@ export function mountContentPanel({ api, app, save, $, esc }) {
         opened=!!(await stories.startHistoryBase({sourceSession,profileId:item.clientId,diagnostic}));
         diagnostic.stage('handoff_response_received',{ok:opened,backendCall:'firebase state sync in startHistoryBase'});
         const activeId=String(api.app?.activeStorySessionIdByProfile?.[String(item.clientId||'')]||'');
-        readiness=opened?await waitForStoriesStudio({api,profileId:String(item.clientId||''),userId:String(api.user?.uid||''),sessionId:activeId,taskId,expectedStoryTexts:draft?.stories?.map(story=>String(story?.text||story?.copy||''))||null}):{ok:false,reason:'shared_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''};
+        readiness=opened?await waitForStoriesStudio({api,profileId:String(item.clientId||''),userId:String(api.user?.uid||''),sessionId:activeId,taskId,sourceContentSessionId,expectedStoryTexts:draft?.stories?.map(story=>String(story?.text||story?.copy||''))||null}):{ok:false,reason:'shared_handoff_returned_false',activeView:document.querySelector('.view.active')?.id||''};
         diagnostic.stage('visible_destination_verified',readiness);
         opened=!!opened&&!!readiness.ok;
         diagnostic.stage(opened?'handoff_interface_rendered':'handoff_interface_not_ready',{ok:opened,navigationReturned:!!readiness.viewVisible,sessionPersisted:!!api.app?.storySessions?.[String(item.clientId||'')]?.[activeId],destinationSessionId:activeId,activeView:readiness.activeView||''});
       }catch(error){failure=error;diagnostic.stage('handoff_exception',{ok:false,errorName:String(error?.name||'Error'),errorCode:String(error?.code||'handoff_failed'),errorMessage:String(error?.message||'Falha ao abrir Stories')});}
       if(!opened){let status=detail.querySelector('[data-board-action-status]');if(!status){status=document.createElement('p');status.className='content-board-action-status';status.dataset.boardActionStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.append(status)}status.textContent='Não foi possível abrir o Estúdio. A tarefa e a copy continuam salvas; tente novamente pelo botão Abrir no Estúdio.';if(!dialog.open)dialog.showModal();diagnostic.finish('failed',failure);diagnostic.show(detail);await diagnostic.flush()}
       else{diagnostic.finish('opened');diagnostic.show(document.querySelector('#storiesConversation')||document.querySelector('#view-studio'));await diagnostic.flush()}
+      operation.status=opened?'opened':'failed';operation.updatedAt=new Date().toISOString();state.contentBoardMeta[metaKey]={...(state.contentBoardMeta[metaKey]||{}),storiesStudioHandoff:operation};save();
       return;
     }    if (format !== 'unknown') {
       draft.brief = { ...(draft.brief || {}), contentFormat: format };
