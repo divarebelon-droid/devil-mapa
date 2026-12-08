@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
+import { contentHandoffFingerprint, contentHandoffKey, createHandoffDiagnostic, ensureStoriesModulesReady, findExistingHandoffSession, mergeAdminHandoffDiagnostics, nextHandoffOperation, waitForStoriesStudio } from './content-handoff.mjs';
+
+test('general sync keeps remote diagnostic stages when the local snapshot is stale', () => {
+  const remote = { run: { id: 'run', startedAt: '2026-12-08T12:00:00Z', result: 'opened', stages: [{ name: 'navigation_rendered' }] } };
+  const staleLocal = { run: { id: 'run', startedAt: '2026-12-08T12:00:00Z', result: 'in_progress', stages: [{ name: 'session_saved' }] }, localOnly: { id: 'localOnly', startedAt: '2026-12-08T12:01:00Z' } };
+  const merged = mergeAdminHandoffDiagnostics(remote, staleLocal);
+  assert.deepEqual(merged.run, remote.run);
+  assert.equal(merged.localOnly.id, 'localOnly');
+});
 
 test('admin handoff trace persists remotely and locally without copies, credentials, or raw exceptions', async () => {
   const memory = new Map();
