@@ -5,7 +5,7 @@ import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLa
 import {mountContentPanel} from './content-panel.mjs?v=20261208-no-trace-v4';
 import {contentHandoffFingerprint,createHandoffDiagnostic,ensureStoriesModulesReady,nextHandoffOperation,normaliseStorySource} from './content-handoff.mjs?v=20261208-no-trace-v4';
 import {devilSchoolMarkup,mountDevilSchool} from './devil-school.mjs?v=20261210-school-v3';
-import {mountCarouselCopyStudio} from './carousel-copy-studio.mjs?v=20261210-carousel-copy-v1';
+import {mountCarouselCopyStudio} from './carousel-copy-studio.mjs?v=20261210-carousel-copy-v2';
 const $ = s => document.querySelector(s);
 const esc = v => { const n=document.createElement('span'); n.textContent=String(v||''); return n.innerHTML };
 const escDisplay = v => esc(repairLegacyEncodingForDisplay(v));
