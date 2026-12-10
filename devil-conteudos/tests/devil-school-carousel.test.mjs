@@ -11,6 +11,11 @@ import {
   attachOfficialScriptLibrary, prepareCarouselCopyWorkspace
 } from '../devil-carousel-copy.mjs';
 
+const schoolCollectionFixture = [
+  ...Array.from({ length: 17 }, (_, index) => ({ key: `M${String(index + 1).padStart(2, '0')}`, title: `Módulo ${index + 1}`, body: `Conhecimento profissional ${index + 1}`, categoryIds: ['Copywriting'], areaIds: index === 8 || index === 10 ? ['Carrossel'] : ['Conhecimento geral'], copyEligible: index !== 10 })),
+  { key: 'REGRAS', title: 'Regras de aplicação', body: 'Aplicar fontes oficiais com pertinência.', categoryIds: ['Estratégia'], areaIds: ['Conhecimento geral'], copyEligible: true }
+];
+
 test('School starts with requested taxonomy and supports additional categories and areas', () => {
   const school = normalizeSchoolState({ categories: ['Ética'], areas: ['Podcast'] }, 'admin-1');
   assert.deepEqual(SCHOOL_CATEGORIES, ['Estratégia', 'Marketing', 'Vendas', 'Gestão de negócios', 'Posicionamento', 'Comportamento do consumidor', 'Copywriting', 'Design']);
@@ -20,13 +25,13 @@ test('School starts with requested taxonomy and supports additional categories a
 });
 
 test('Collection 001 seeds 18 independent modules once and preserves administrator edits', () => {
-  const first = seedSchoolCollection001({}, 'admin-1', '2026-12-09T10:00:00.000Z');
+  const first = seedSchoolCollection001({}, 'admin-1', '2026-12-09T10:00:00.000Z', schoolCollectionFixture);
   assert.equal(first.addedCount, 18);
   assert.equal(first.state.items.length, 18);
   assert.ok(first.state.items.some(item => item.moduleKey === 'M09' && item.areaIds.includes('Carrossel')));
   assert.ok(first.state.items.some(item => item.moduleKey === 'M11' && item.copyEligible === false));
   const edited = { ...first.state, items: first.state.items.map(item => item.moduleKey === 'M01' ? { ...item, body: 'Ajuste administrativo' } : item) };
-  const second = seedSchoolCollection001(edited, 'admin-1');
+  const second = seedSchoolCollection001(edited, 'admin-1', undefined, schoolCollectionFixture);
   assert.equal(second.addedCount, 0);
   assert.equal(second.state.items.find(item => item.moduleKey === 'M01').body, 'Ajuste administrativo');
 });

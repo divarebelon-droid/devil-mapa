@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 
@@ -12,7 +12,7 @@ const candidates = [
   resolve(process.cwd(), '..', '..', 'DEVIL_STORIES', 'copy-api', 'Code.js')
 ].filter(Boolean);
 const sourcePath = candidates.find(path => existsSync(path));
-const source = sourcePath ? readFileSync(sourcePath, 'utf8') : '';
+const source = sourcePath ? readFileSync(sourcePath, 'utf8') + '\n' + readFileSync(join(dirname(sourcePath), 'SchoolCollection.js'), 'utf8') : '';
 const backendTestOptions = sourcePath ? {} : { skip: 'Apps Script source is external to this repository; set DEVIL_APPS_SCRIPT_SOURCE for local validation.' };
 
 function loadBackendHelpers() {
@@ -28,7 +28,8 @@ function loadBackendHelpers() {
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' },
       computeDigest: (_, value) => [...createHash('sha256').update(String(value)).digest()].map(byte => byte > 127 ? byte - 256 : byte),
-      newBlob: value => ({ getBytes: () => [...Buffer.from(String(value), 'utf8')] })
+      base64Decode: value => [...Buffer.from(String(value), 'base64')],
+      newBlob: value => ({ getBytes: () => [...Buffer.from(String(value), 'utf8')], getDataAsString: encoding => Buffer.from(value).toString(encoding || 'utf8') })
     }
   });
   new vm.Script(source, { filename: 'DEVIL_STORIES/copy-api/Code.gs' }).runInContext(context);
@@ -67,4 +68,14 @@ test('Apps Script retrieval returns only relevant chunks for the requested forma
 test('public Apps Script routes enforce owner-only sync and retrieval', backendTestOptions, () => {
   assert.match(source, /request\.action==='devilSchoolKnowledgeSync'[\s\S]*?portalRequireOwner_\(user\);result=devilSchoolKnowledgeSync_\(request\)/);
   assert.match(source, /request\.action==='devilSchoolKnowledgeRetrieve'[\s\S]*?portalRequireOwner_\(user\);result=devilSchoolKnowledgeRetrieve_\(user,request\)/);
+});
+
+test('official collection bootstrap returns all 18 records only through the owner-gated route', backendTestOptions, () => {
+  const { context } = loadBackendHelpers();
+  const collection = context.devilSchoolCollection001_();
+  assert.equal(collection.ok, true);
+  assert.equal(collection.collectionId, 'DEVIL_SCHOOL_COLLECTION_001');
+  assert.equal(collection.items.length, 18);
+  assert.equal(collection.items.at(-1).key, 'REGRAS');
+  assert.match(source, /request\.action==='devilSchoolCollection001'[\s\S]*?portalRequireOwner_\(user\);result=devilSchoolCollection001_\(\)/);
 });
