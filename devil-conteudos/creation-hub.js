@@ -96,6 +96,8 @@ function mount() {
   };
 
   const networkById = id => STUDIO_NETWORKS.find(network => network.id === id);
+  const adminCarouselAllowed = () => String(window.devilContents?.user?.email || '').trim().toLowerCase() === 'divarebel.on@gmail.com';
+  const formatAvailable = (networkId, formatId) => isStudioFormatAvailable(networkId, formatId) || (networkId === 'instagram' && formatId === 'carousel' && adminCarouselAllowed());
   const setFormat = value => {
     if (value !== 'stories' || !isStudioFormatAvailable('instagram', value)) return false;
     formatSelect.value = value;
@@ -120,7 +122,7 @@ function mount() {
     const list = hub.querySelector('#creation-network-formats');
     list.replaceChildren();
     network.formats.forEach(([id, name, description]) => {
-      const available = isStudioFormatAvailable(network.id, id);
+      const available = formatAvailable(network.id, id);
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'creation-format-card creation-social-format-card' + (available ? ' creation-format-featured' : ' creation-format-unavailable');
@@ -196,7 +198,8 @@ function mount() {
     if (networkCard) { renderNetworkFormats(networkCard.dataset.network); return; }
     const formatCard = event.target.closest('[data-social-format]');
     if (formatCard) {
-      if (formatCard.dataset.available !== 'true' || !isStudioFormatAvailable(activeNetwork, formatCard.dataset.socialFormat)) { openUnavailable(); return; }
+      if (formatCard.dataset.available !== 'true' || !formatAvailable(activeNetwork, formatCard.dataset.socialFormat)) { openUnavailable(); return; }
+      if (activeNetwork === 'instagram' && formatCard.dataset.socialFormat === 'carousel') { if (!window.devilCarouselCopy?.open()) openUnavailable(); return; }
       if (activeNetwork === 'instagram' && formatCard.dataset.socialFormat === 'stories') openStoriesStructures();
       return;
     }
