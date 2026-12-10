@@ -18,10 +18,10 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
   if (!studio) return null;
   const node = document.createElement('section');
   node.id = 'devilCarouselCopyStudio'; node.className = 'panel carousel-copy-studio'; node.hidden = true;
-  node.innerHTML = `<div class="carousel-copy-head"><button class="button tiny" type="button" data-carousel-back>Voltar aos formatos</button><p class="eyebrow">DEVIL CARROSSEL Â· COPY</p><h2>Vamos criar seu Carrossel</h2><p class="micro">A conversa usa conhecimentos profissionais ativos e o contexto do perfil. O design de Carrossel ainda nÃ£o estÃ¡ disponÃ­vel.</p></div>
+  node.innerHTML = `<div class="carousel-copy-head"><button class="button tiny" type="button" data-carousel-back>Voltar aos formatos</button><p class="eyebrow">DEVIL CARROSSEL · COPY</p><h2>Vamos criar seu Carrossel</h2><p class="micro">A conversa usa conhecimentos profissionais ativos e o contexto do perfil. O design de Carrossel ainda não está disponível.</p></div>
     <label class="field">Perfil<select data-carousel-profile></select></label>
     <div class="carousel-copy-thread" data-carousel-thread role="log" aria-live="polite"></div>
-    <label class="field">Converse com a Devil<textarea data-carousel-input rows="3" placeholder="Conte o que vocÃª quer criar ou peÃ§a uma revisÃ£o da copy."></textarea></label>
+    <label class="field">Converse com a Devil<textarea data-carousel-input rows="3" placeholder="Conte o que você quer criar ou peça uma revisão da copy."></textarea></label>
     <div class="action-row"><button class="button primary" type="button" data-carousel-send>Enviar</button><button class="button" type="button" data-carousel-approve hidden>Aprovar esta copy</button></div>
     <p class="micro" data-carousel-status role="status"></p>`;
   document.querySelector('.work')?.prepend(node);
@@ -46,11 +46,11 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
     const payload = message.payload;
     if (!payload) return `<article class="carousel-copy-message">${esc(message.content || '')}</article>`;
     const slides = Array.isArray(payload.slides) ? payload.slides : [];
-    return `<article class="carousel-copy-message"><p>${esc(payload.reply || '')}</p>${slides.map((slide, index) => `<section class="carousel-copy-slide"><small>Slide ${index + 1}</small><h3>${esc(slide.headline || '')}</h3><p>${esc(slide.body || slide.text || '')}</p></section>`).join('')}${payload.caption ? `<h3>Legenda</h3><p>${esc(payload.caption)}</p>` : ''}${payload.cta ? `<h3>CTA</h3><p>${esc(payload.cta)}</p>` : ''}${payload.rationale ? `<p><strong>RecomendaÃ§Ã£o:</strong> ${esc(payload.rationale)}</p>` : ''}</article>`;
+    return `<article class="carousel-copy-message"><p>${esc(payload.reply || '')}</p>${slides.map((slide, index) => `<section class="carousel-copy-slide"><small>Slide ${index + 1}</small><h3>${esc(slide.headline || '')}</h3><p>${esc(slide.body || slide.text || '')}</p></section>`).join('')}${payload.caption ? `<h3>Legenda</h3><p>${esc(payload.caption)}</p>` : ''}${payload.cta ? `<h3>CTA</h3><p>${esc(payload.cta)}</p>` : ''}${payload.rationale ? `<p><strong>Recomendação:</strong> ${esc(payload.rationale)}</p>` : ''}</article>`;
   };
   const render = () => {
     const thread = $('[data-carousel-thread]'), session = activeSession();
-    thread.innerHTML = session ? (session.messages || []).map(formatMessage).join('') : '<p class="micro">Inicie uma conversa para gerar a copy. Nenhum design serÃ¡ aberto.</p>';
+    thread.innerHTML = session ? (session.messages || []).map(formatMessage).join('') : '<p class="micro">Inicie uma conversa para gerar a copy. Nenhum design será aberto.</p>';
     thread.scrollTop = thread.scrollHeight;
     const approve = $('[data-carousel-approve]');
     approve.hidden = !session || !Array.isArray(session.slides) || session.slides.length === 0 || session.copyStatus === 'approved';
@@ -77,18 +77,18 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
       session: { id: session.id, uid: session.uid, profileId: session.profileId, profile: safeProfile(profile), secondBrain: secondBrainFor(app(), profile.id), objective: session.objective, stage: session.stage, sourceCopy: session.sourceCopy, slides: session.slides, caption: session.caption, cta: session.cta, messages: (session.messages || []).slice(-8) }
     }) });
     const data = await response.json();
-    if (!response.ok || !data.ok || !data.result) throw new Error(data.error || 'NÃ£o foi possÃ­vel concluir a copy. Sua conversa foi preservada.');
+    if (!response.ok || !data.ok || !data.result) throw new Error(data.error || 'Não foi possível concluir a copy. Sua conversa foi preservada.');
     return data.result;
   };
   $('[data-carousel-send]').addEventListener('click', async () => {
     if (!isAdmin()) return;
     const input = $('[data-carousel-input]'), prompt = input.value.trim(), status = $('[data-carousel-status]'), button = $('[data-carousel-send]');
     if (!prompt) return;
-    button.disabled = true; status.textContent = 'A Devil estÃ¡ trabalhando na copyâ€¦';
+    button.disabled = true; status.textContent = 'A Devil está trabalhando na copy…';
     try {
       await syncNow?.();
       const schoolSync = await window.devilSchoolAdmin?.sync?.();
-      if (schoolSync && !schoolSync.ok) throw new Error('NÃ£o foi possÃ­vel confirmar a Escola da Devil no backend; a geraÃ§Ã£o nÃ£o foi enviada.');
+      if (schoolSync && !schoolSync.ok) throw new Error('Não foi possível confirmar a Escola da Devil no backend; a geração não foi enviada.');
       let session = activeSession();
       if (!session) {
         const profile = (app().clients || []).find(client => client.id === $('[data-carousel-profile]').value);
@@ -115,15 +115,15 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
       session.messages.push({ role: 'assistant', content: result.reply || '', payload: { ...result, reply: result.reply || '' }, createdAt: new Date().toISOString(), requestId });
       session.copyStatus = 'in_review'; session.revision += mode === 'revise' ? 1 : 0; session.updatedAt = new Date().toISOString();
       await persist(); historyRecord?.({ id: session.id, kind: 'carousel-copy', title: session.objective.slice(0, 100), summary: (session.slides || []).map(slide => `${slide.headline}\n${slide.body || slide.text}`).join('\n').slice(0, 1600), requestText: session.objective, clientId: session.profileId, sessionId: session.id, format: 'Carrossel', status: session.copyStatus });
-      status.textContent = 'Resposta recebida e salva no HistÃ³rico. O Design de Carrossel ainda nÃ£o estÃ¡ disponÃ­vel.'; render();
-    } catch (error) { status.textContent = String(error?.message || 'NÃ£o foi possÃ­vel concluir a solicitaÃ§Ã£o. A conversa permanece salva.'); }
+      status.textContent = 'Resposta recebida e salva no Histórico. O Design de Carrossel ainda não está disponível.'; render();
+    } catch (error) { status.textContent = String(error?.message || 'Não foi possível concluir a solicitação. A conversa permanece salva.'); }
     finally { button.disabled = false; }
   });
   $('[data-carousel-approve]').addEventListener('click', async () => {
     const session = activeSession(); if (!session || !session.slides?.length) return;
     session.copyStatus = 'approved'; session.approvedAt = new Date().toISOString(); session.updatedAt = session.approvedAt;
     await persist(); historyRecord?.({ id: session.id, kind: 'carousel-copy', title: session.objective.slice(0, 100), summary: session.slides.map(slide => `${slide.headline}\n${slide.body || slide.text}`).join('\n').slice(0, 1600), requestText: session.objective, clientId: session.profileId, sessionId: session.id, format: 'Carrossel', status: 'approved' });
-    $('[data-carousel-status]').textContent = 'Copy aprovada e salva. A etapa de Design ainda nÃ£o estÃ¡ disponÃ­vel.'; render();
+    $('[data-carousel-status]').textContent = 'Copy aprovada e salva. A etapa de Design ainda não está disponível.'; render();
   });
   $('[data-carousel-profile]').addEventListener('change', () => { app().activeClientId = $('[data-carousel-profile]').value; save(); });
   $('[data-carousel-back]').addEventListener('click', close);
@@ -131,4 +131,3 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
   profileOptions(); render();
   return { open, render, close };
 }
-
