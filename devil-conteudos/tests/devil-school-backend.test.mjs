@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 
-const sourcePath = resolve(process.cwd(), '..', 'DEVIL_STORIES', 'copy-api', 'Code.gs');
-const source = readFileSync(sourcePath, 'utf8');
+const candidates = [
+  process.env.DEVIL_APPS_SCRIPT_SOURCE,
+  resolve(process.cwd(), '..', 'DEVIL_STORIES', 'copy-api', 'Code.gs'),
+  resolve(process.cwd(), '..', '..', 'DEVIL_STORIES', 'copy-api', 'Code.gs'),
+  resolve(process.cwd(), '..', '..', 'DEVIL_STORIES', 'copy-api', 'Code.js')
+].filter(Boolean);
+const sourcePath = candidates.find(path => existsSync(path));
+const source = sourcePath ? readFileSync(sourcePath, 'utf8') : '';
+const backendTestOptions = sourcePath ? {} : { skip: 'Apps Script source is external to this repository; set DEVIL_APPS_SCRIPT_SOURCE for local validation.' };
 
 function loadBackendHelpers() {
   const store = new Map();
@@ -28,7 +35,7 @@ function loadBackendHelpers() {
   return { context, store };
 }
 
-test('Apps Script sync stores only active processed content in its independent namespace', () => {
+test('Apps Script sync stores only active processed content in its independent namespace', backendTestOptions, () => {
   const { context, store } = loadBackendHelpers();
   const reply = context.devilSchoolKnowledgeSync_({ materials: [
     { id: 'active-1', title: 'Headlines', status: 'active', processingState: 'ready', categories: ['Copywriting'], areas: ['Carrossel'], tags: ['headline'], text: 'A headline deve ser clara e específica.' },
@@ -41,7 +48,7 @@ test('Apps Script sync stores only active processed content in its independent n
   assert.equal([...store.keys()].some(key => key.startsWith('DEVIL_STRATEGIC_KNOWLEDGE_')), false);
 });
 
-test('Apps Script retrieval returns only relevant chunks for the requested format and records IDs only', () => {
+test('Apps Script retrieval returns only relevant chunks for the requested format and records IDs only', backendTestOptions, () => {
   const { context, store } = loadBackendHelpers();
   context.devilSchoolKnowledgeSync_({ materials: [
     { id: 'carousel-1', title: 'Copywriting headline', status: 'active', processingState: 'ready', categories: ['Copywriting'], areas: ['Carrossel'], tags: ['headline'], text: 'Headline clara para carrossel com promessa específica.' },
@@ -57,7 +64,7 @@ test('Apps Script retrieval returns only relevant chunks for the requested forma
   assert.equal(Object.hasOwn(log[0], 'query'), false);
 });
 
-test('public Apps Script routes enforce owner-only sync and retrieval', () => {
+test('public Apps Script routes enforce owner-only sync and retrieval', backendTestOptions, () => {
   assert.match(source, /request\.action==='devilSchoolKnowledgeSync'[\s\S]*?portalRequireOwner_\(user\);result=devilSchoolKnowledgeSync_\(request\)/);
   assert.match(source, /request\.action==='devilSchoolKnowledgeRetrieve'[\s\S]*?portalRequireOwner_\(user\);result=devilSchoolKnowledgeRetrieve_\(user,request\)/);
 });
