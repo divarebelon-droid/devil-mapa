@@ -98,10 +98,16 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
       }
       const mode = session.slides?.length ? 'revise' : 'create';
       const requestId = api.uid();
+      const sessionId = session.id;
       session.messages.push({ role: 'user', content: prompt, createdAt: new Date().toISOString() });
       if (!session.slides?.length) session.objective = prompt;
       input.value = ''; render(); await persist();
+      // saveCloud() replaces the global app object with the committed Firebase
+      // snapshot. Rebind after every awaited persistence/network boundary so a
+      // reply is never appended to a detached session object.
+      session = state()[sessionId] || session;
       const result = await post(session, mode, prompt, requestId);
+      session = state()[sessionId] || session;
       if (result.slides) session.slides = result.slides;
       if (result.caption !== undefined) session.caption = result.caption;
       if (result.cta !== undefined) session.cta = result.cta;
