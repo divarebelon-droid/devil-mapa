@@ -4,6 +4,8 @@ import {isDevilStoriesCollectionEnabled} from './stories-collection.mjs?v=202612
 import {classifyHistoryFormat,historyMatchesFilter,historyPeriod,historyStatusLabel,compactHistorySummary,indexCanonicalHistory} from './history-view.mjs?v=20261201-history-index-v1';
 import {mountContentPanel} from './content-panel.mjs?v=20261208-no-trace-v4';
 import {contentHandoffFingerprint,createHandoffDiagnostic,ensureStoriesModulesReady,nextHandoffOperation,normaliseStorySource} from './content-handoff.mjs?v=20261208-no-trace-v4';
+import {devilSchoolMarkup,mountDevilSchool} from './devil-school.mjs?v=20261210-school-v2';
+import {mountCarouselCopyStudio} from './carousel-copy-studio.mjs?v=20261210-carousel-copy-v1';
 const $ = s => document.querySelector(s);
 const esc = v => { const n=document.createElement('span'); n.textContent=String(v||''); return n.innerHTML };
 const escDisplay = v => esc(repairLegacyEncodingForDisplay(v));
