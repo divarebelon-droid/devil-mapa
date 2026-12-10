@@ -1,5 +1,3 @@
-import { DEVIL_SCHOOL_COLLECTION_001 } from './devil-school-collection-001.mjs';
-
 export const SCHOOL_CATEGORIES = Object.freeze([
   'Estratégia', 'Marketing', 'Vendas', 'Gestão de negócios', 'Posicionamento',
   'Comportamento do consumidor', 'Copywriting', 'Design'
@@ -55,10 +53,11 @@ export function reviseSchoolMaterial(material, patch, now = new Date().toISOStri
   return next;
 }
 
-export function seedSchoolCollection001(value = {}, ownerUid = '', now = new Date().toISOString()) {
+export function seedSchoolCollection001(value = {}, ownerUid = '', now = new Date().toISOString(), modules = []) {
   const state = normalizeSchoolState(value, ownerUid), known = new Set(state.items.map(item => item.id));
   let addedCount = 0;
-  for (const module of DEVIL_SCHOOL_COLLECTION_001) {
+  for (const module of Array.isArray(modules) ? modules : []) {
+    if (!/^(?:M\d{2}|REGRAS)$/.test(String(module?.key || ''))) continue;
     const id = `school001-${module.key.toLowerCase()}`;
     if (known.has(id)) continue;
     const item = createSchoolMaterial({ ...module, id, collectionId: SCHOOL_COLLECTION_ID, moduleKey: module.key }, ownerUid, now);
@@ -150,6 +149,24 @@ export function mountDevilSchool({ api, app, save, readText, esc }) {
     const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.error || 'A sincronização da Escola não foi confirmada.');
     return data;
   };
+  let collectionBootstrap = null;
+  const seedCollection001 = () => {
+    if (!isSchoolAdmin(api.user)) return Promise.resolve(0);
+    const present = state().items.filter(item => item.collectionId === SCHOOL_COLLECTION_ID).length;
+    if (present >= 18) return Promise.resolve(0);
+    if (collectionBootstrap) return collectionBootstrap;
+    collectionBootstrap = (async () => {
+      const status = $('#devilSchoolStatus'); if (status) status.textContent = 'Carregando a coleção privada da administradora…';
+      const response = await fetch(api.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, credentials: 'omit', body: JSON.stringify({ action: 'devilSchoolCollection001', requestId: api.uid(), idToken: await api.user.getIdToken() }) });
+      const data = await response.json();
+      if (!response.ok || !data.ok || !Array.isArray(data.items) || data.items.length !== 18) throw new Error(data.error || 'A coleção privada não foi confirmada pelo backend.');
+      const seeded = seedSchoolCollection001(state(), api.user.uid, new Date().toISOString(), data.items);
+      if (seeded.addedCount) { app().devilSchool = seeded.state; save(); await api.syncNow?.(); await syncActiveKnowledge(); renderList(); }
+      if (status) status.textContent = seeded.addedCount ? 'Coleção oficial sincronizada e salva na conta.' : 'Coleção oficial já estava salva na conta.';
+      return seeded.addedCount;
+    })().catch(error => { const status = $('#devilSchoolStatus'); if (status) status.textContent = `Não consegui carregar a coleção privada: ${String(error.message || 'falha de sincronização')}`; throw error; }).finally(() => { collectionBootstrap = null; });
+    return collectionBootstrap;
+  };
   $('#devilSchoolForm')?.addEventListener('submit', async event => {
     event.preventDefault();
     if (!isSchoolAdmin(api.user)) return;
@@ -195,5 +212,5 @@ export function mountDevilSchool({ api, app, save, readText, esc }) {
     } catch (error) { output.textContent = String(error.message || 'Falha ao consultar diagnósticos.'); }
   });
   rerender();
-  return { get authorized() { return isSchoolAdmin(api.user); }, render: rerender, retrieve: (query, format = 'Carrossel', limit = 4) => isSchoolAdmin(api.user) ? retrieveSchoolKnowledge(state(), { query, format, limit }) : [], sync: syncActiveKnowledge, seedCollection001: () => { if (!isSchoolAdmin(api.user)) return 0; const seeded = seedSchoolCollection001(state(), api.user.uid); if (!seeded.addedCount) return 0; app().devilSchool = seeded.state; save(); api.syncNow?.().then(() => syncActiveKnowledge()).catch(() => {}); renderList(); return seeded.addedCount; } };
+  return { get authorized() { return isSchoolAdmin(api.user); }, render: rerender, retrieve: (query, format = 'Carrossel', limit = 4) => isSchoolAdmin(api.user) ? retrieveSchoolKnowledge(state(), { query, format, limit }) : [], sync: syncActiveKnowledge, seedCollection001 };
 }
