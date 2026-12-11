@@ -94,7 +94,8 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
     node.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return true;
   };
-  const close = () => { node.hidden = true; studio.classList.remove('carousel-copy-active'); window.devilCreationHub?.showNetworks?.(); };
+  const deactivate = () => { node.hidden = true; studio.classList.remove('carousel-copy-active'); };
+  const close = () => { deactivate(); window.devilCreationHub?.showNetworks?.(); };
   const persist = async () => { save(); await syncNow?.(); };
   const post = async (session, mode, message, requestId) => {
     const profile = (app().clients || []).find(client => client.id === session.profileId);
@@ -161,7 +162,8 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
   $('[data-carousel-profile]').addEventListener('change', () => { app().activeClientId = $('[data-carousel-profile]').value; save(); });
   $('[data-carousel-stage]').addEventListener('change', () => { const session = activeSession(); if (!session) return; session.stage = $('[data-carousel-stage]').value; session.updatedAt = new Date().toISOString(); void persist(); });
   $('[data-carousel-back]').addEventListener('click', close);
-  window.devilCarouselCopy = { open, close, openSavedSession: ({ sessionId, profileId }) => open({ sessionId, profileId }), sessions: sessionList };
+  window.devilCarouselCopy = { open, close, deactivate, openSavedSession: ({ sessionId, profileId }) => open({ sessionId, profileId }), sessions: sessionList };
   profileOptions(); render();
   return { open, render, close };
 }
+
