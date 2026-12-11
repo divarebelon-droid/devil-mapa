@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolveStrategyContentFormat } from '../strategy-intelligence.mjs';
+import { resolvePrivateScriptResources } from '../carousel-copy-studio.mjs';
 
 const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
@@ -11,8 +12,8 @@ test('published Studio entry exposes the four Carousel stages and cache-busts it
   const enhancer = read('enhance.js');
   const carousel = read('carousel-copy-studio.mjs');
   for (const stage of ['Descoberta', 'Considera', 'Decis', 'Fideliza']) assert.ok(carousel.includes(stage));
-  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v5/);
-  assert.match(enhancer, /carousel-copy-studio\.mjs\?v=20261211-carousel-copy-v4/);
+  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v6/);
+  assert.match(enhancer, /carousel-copy-studio\.mjs\?v=20261211-carousel-copy-v5/);
 });
 
 test('private Stories generation is an admin-only Studio path with no legacy fallback', () => {
@@ -28,8 +29,8 @@ test('private Stories generation is an admin-only Studio path with no legacy fal
   assert.match(stories, /privateScriptResourceStatus=\{\.\.\.\(session\.privateScriptResourceStatus\|\|\{\}\),\.\.\.privateScriptResourceStatus\(c,message\)\}/);
   assert.match(stories, /function privateScriptResourceStatus\(c,message\)/);
   assert.match(stories, /privateScriptOperationFailed/);
-  assert.match(enhancer, /stories-copy\.js\?v=20261211-private-script-library-v6/);
-  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v5/);
+  assert.match(enhancer, /stories-copy\.js\?v=20261211-private-script-library-v7/);
+  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v6/);
   assert.match(entry, /creation-hub\.js\?v=20261211-admin-private-stories-v3/);
 });
 
@@ -54,5 +55,19 @@ test('private Stories resource dependency keys remain Firebase-safe and are tran
   assert.match(stories, /normalizePrivateScriptResourceStatusForStorage\(session\)/);
   assert.match(stories, /resourceStatus:privateScriptResourceStatusForBackend\(session\.privateScriptResourceStatus\)/);
   assert.match(stories, /'profile\.selected_problem':'profile_selected_problem'/);
+  assert.match(stories, /'profile\.active_offer':'profile_active_offer'/);
+  assert.match(stories, /'profile\.confirmed_features':'profile_confirmed_features'/);
+});
+
+test('private script dependencies use only active offers and explicitly confirmed features', () => {
+  const profile = { profile: { productName: 'Oferta', productStatus: 'Ativa', productDelivery: '' } };
+  assert.deepEqual(resolvePrivateScriptResources(profile), { 'profile.active_offer': true });
+  assert.deepEqual(resolvePrivateScriptResources(profile, 'Fatos confirmados: método e pilares públicos do produto.'), {
+    'profile.active_offer': true, 'profile.confirmed_features': true
+  });
+  assert.deepEqual(resolvePrivateScriptResources({ profile: { productName: 'Oferta', productStatus: 'Indisponível' } }), {});
+  assert.deepEqual(resolvePrivateScriptResources({ profile: { productName: 'Oferta', productStatus: 'Ativa', productDelivery: 'Conteúdo confirmado' } }), {
+    'profile.active_offer': true, 'profile.confirmed_features': true
+  });
 });
 

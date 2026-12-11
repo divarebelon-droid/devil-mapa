@@ -6,6 +6,21 @@ const safeProfile = client => ({
   id: String(client?.id || ''), name: String(client?.name || ''),
   profile: { ...(client?.profile || {}) }, branding: { ...(client?.branding || {}) }
 });
+export function resolvePrivateScriptResources(client, message = '', prior = {}) {
+  const profile = client?.profile || {};
+  const catalog = [...(client?.products || []), ...(client?.offers || []), ...(client?.services || [])];
+  const active = catalog.some(item => item && item.name && /^(ativa|ativo|active)$/i.test(String(item.status || '').trim()))
+    || (String(profile.productName || '').trim() && /^(ativa|ativo|active)$/i.test(String(profile.productStatus || '').trim()));
+  const confirmedFeatureText = [profile.productDelivery, profile.productFeatures, profile.confirmedFeatures,
+    ...catalog.flatMap(item => [item?.delivery, item?.features, item?.confirmedFeatures])]
+    .some(value => Array.isArray(value) ? value.some(item => String(item || '').trim()) : String(value || '').trim());
+  const explicitFacts = /\bfatos\s+confirmados\s*:/i.test(String(message || ''))
+    && String(message).split(/\bfatos\s+confirmados\s*:/i).slice(1).some(value => value.trim().length >= 20);
+  const status = { ...(prior || {}) };
+  if (active) status['profile.active_offer'] = true;
+  if (confirmedFeatureText || explicitFacts) status['profile.confirmed_features'] = true;
+  return status;
+}
 const secondBrainFor = (app, clientId) => (app.brain || []).filter(row => row.clientId === clientId).map(row => ({
   knowledgeSummary: row.knowledgeSummary || row.text || '',
   routineItems: (row.routineItems || []).map(({ title, text }) => ({ title, text })),
@@ -107,7 +122,7 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
       action, requestId, idToken: await api.user.getIdToken(), format: 'carousel', source: session.source || 'studio', profileId: session.profileId,
       contentSessionId: session.id, session: sessionPayload, profileContext,
       creationBrief: { strategic_stage: session.stage, goal: session.objective || message, topic: session.topic || session.objective || message, offer_or_product: session.profileSnapshot?.profile?.offers || '' },
-      message, resourceStatus: session.resourceStatus || {}, originalContext: session.originalContext || null, sourceCopy: session.sourceCopy || null
+      message, resourceStatus: resolvePrivateScriptResources(profile, message, session.resourceStatus), originalContext: session.originalContext || null, sourceCopy: session.sourceCopy || null
     }) });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || 'N\u00e3o foi poss\u00edvel concluir a copy. A conversa foi preservada.');
