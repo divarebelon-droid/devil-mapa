@@ -1,6 +1,13 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeStrategySessionMessages,ensureStrategySessionMessages,selectStrategyRecommendation} from './strategy-intelligence.mjs';
+import {mergeStrategySessionMessages,ensureStrategySessionMessages,selectStrategyRecommendation,resolveStrategyContentFormat} from './strategy-intelligence.mjs';
+
+test('resolves Lab handoff format from its linked content when recommendation omits format',()=>{
+  const linked={id:'story-1',profileId:'p1',type:'stories',creationBrief:{contentFormat:'stories'}};
+  assert.equal(resolveStrategyContentFormat({}, {profileId:'p1'}, linked), 'stories');
+  assert.equal(resolveStrategyContentFormat({contentFormat:'Carrossel'}, {profileId:'p1'}, linked), 'carousel');
+  assert.equal(resolveStrategyContentFormat({}, {profileId:'p1'}, null), '');
+});
 
 test('reconcilia a resposta assíncrona na sessão atual sem duplicar mensagens',()=>{
   const user={id:'u-1',role:'user',requestId:'r-1',content:'análise',createdAt:'2026-12-01T13:00:00.000Z'};
@@ -39,3 +46,4 @@ test('an incoming stale snapshot does not roll back the newer session status',()
 });
 
 test('normaliza sessoes estrategicas sem mensagens antes de gravar o historico',()=>{const source={id:'s-empty',goal:'Nova conversa'};const normalized=ensureStrategySessionMessages(source);assert.deepEqual(normalized.messages,[]);assert.deepEqual(source.messages,[]);assert.deepEqual(ensureStrategySessionMessages({...source,messages:[{id:'m-1',role:'assistant'}]}).messages,[{id:'m-1',role:'assistant'}])});
+

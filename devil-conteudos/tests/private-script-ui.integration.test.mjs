@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolveStrategyContentFormat } from '../strategy-intelligence.mjs';
 
 const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
@@ -9,8 +10,8 @@ test('published Studio entry exposes the four Carousel stages and cache-busts it
   const enhancer = read('enhance.js');
   const carousel = read('carousel-copy-studio.mjs');
   for (const stage of ['Descoberta', 'Considera', 'Decis', 'Fideliza']) assert.ok(carousel.includes(stage));
-  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v3/);
-  assert.match(enhancer, /carousel-copy-studio\.mjs\?v=20261211-carousel-copy-v3/);
+  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v4/);
+  assert.match(enhancer, /carousel-copy-studio\.mjs\?v=20261211-carousel-copy-v4/);
 });
 
 test('private Stories generation is an admin-only Studio path with no legacy fallback', () => {
@@ -27,5 +28,21 @@ test('private Stories generation is an admin-only Studio path with no legacy fal
   assert.match(stories, /function privateScriptResourceStatus\(c,message\)/);
   assert.match(stories, /privateScriptOperationFailed/);
   assert.match(enhancer, /stories-copy\.js\?v=20261211-private-script-library-v5/);
-  assert.match(entry, /creation-hub\.js\?v=20261211-admin-private-stories-v2/);
+  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v4/);
+  assert.match(entry, /creation-hub\.js\?v=20261211-admin-private-stories-v3/);
 });
+
+test('Stories navigation clears the previous Carousel presentation state', () => {
+  const hub = read('creation-hub.js');
+  const carousel = read('carousel-copy-studio.mjs');
+  assert.match(carousel, /const deactivate\s*=\s*\(\)\s*=>\s*\{\s*node\.hidden\s*=\s*true;\s*studio\.classList\.remove\('carousel-copy-active'\)/);
+  assert.match(carousel, /window\.devilCarouselCopy\s*=\s*\{[^}]*deactivate/);
+  assert.match(hub, /openStoriesChat\s*=\s*\(\)\s*=>\s*\{\s*\/\/ A previously opened Carousel studio owns a view-level class that hides\s*\/\/ Stories\. Clear that presentation state before routing into Stories\.\s*window\.devilCarouselCopy\?\.deactivate\?\.\(\)/);
+});
+
+test('Strategy Lab derives the destination format from linked content when the recommendation omits it', () => {
+  const linkedStory = { id: 'story-1', type: 'stories', profileId: 'profile-1', creationBrief: { contentFormat: 'stories' } };
+  assert.equal(resolveStrategyContentFormat({}, { profileId: 'profile-1' }, linkedStory), 'stories');
+  assert.equal(resolveStrategyContentFormat({ contentFormat: 'Carrossel' }, { profileId: 'profile-1' }, linkedStory), 'carousel');
+});
+

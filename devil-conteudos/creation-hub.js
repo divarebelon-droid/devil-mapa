@@ -191,6 +191,9 @@ function mount() {
 
   window.devilCreationHub = window.devilCreationHub || {};
   window.devilCreationHub.openStoriesChat = () => {
+    // A previously opened Carousel studio owns a view-level class that hides
+    // Stories. Clear that presentation state before routing into Stories.
+    window.devilCarouselCopy?.deactivate?.();
     if (!setFormat('stories')) return false;
     show('chat');
     return true;
@@ -298,3 +301,4 @@ window.__devilEnsureCreationHubReady = ensureCreationHubReady;
 const mountObserver = new MutationObserver(() => { if (mount()) mountObserver.disconnect(); });
 if (!mount()) mountObserver.observe(document.documentElement, { childList: true, subtree: true });
 window.addEventListener('devil:data-ready', () => { if (mount()) mountObserver.disconnect(); });
+
