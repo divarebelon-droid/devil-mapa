@@ -8,7 +8,7 @@ import {
   CAROUSEL_METHODOLOGY_STATUS, CAROUSEL_PROVISIONAL_METHOD, normalizeCarouselHandoff, createCarouselCopySession,
   prepareCarouselCreation, bindCarouselMethodology, applyCarouselCopyRevision,
   approveCarouselCopy, createCarouselPanelAdapter, createCarouselLaboratoryAdapter,
-  attachOfficialScriptLibrary, prepareCarouselCopyWorkspace
+  attachOfficialScriptLibrary, prepareCarouselCopyWorkspace, findCarouselHandoffSession
 } from '../devil-carousel-copy.mjs';
 
 const schoolCollectionFixture = [
@@ -83,6 +83,17 @@ test('workspace joins bounded School snippets to a Panel or Laboratory handoff w
   assert.equal(prepared.readiness.generationAllowed, true);
   assert.match(prepared.readiness.context.schoolKnowledgeCommunicationRule, /without mentioning courses, teachers/);
   assert.equal(prepared.session.copyStatus, 'in_review');
+});
+
+test('Panel and Laboratory handoffs preserve Carousel task, profile, strategy, and source copy without reopening unrelated sessions', () => {
+  const handoff = createCarouselLaboratoryAdapter({ format: 'carousel', profileId: 'p1', taskId: 't1', strategyConversationId: 'lab1', objective: 'Objetivo original', recommendation: 'Estratégia aprimorada', sourceCopy: { slides: [{ headline: 'Copy preservada', text: 'Texto original' }] } });
+  const target = createCarouselCopySession({ uid: 'u1', sessionId: 'new-1', handoff, profile: { name: 'Diva' }, strategy: handoff.strategicContext });
+  const unrelated = { ...target, id: 'old-1', taskId: 'old-task', strategyConversationId: '' };
+  assert.equal(findCarouselHandoffSession({ [unrelated.id]: unrelated, [target.id]: target }, handoff, 'u1')?.id, 'new-1');
+  assert.equal(findCarouselHandoffSession({ [unrelated.id]: unrelated }, handoff, 'u1'), null);
+  assert.equal(target.objective, 'Objetivo original');
+  assert.equal(target.strategy, 'Estratégia aprimorada');
+  assert.equal(target.sourceCopy.slides[0].headline, 'Copy preservada');
 });
 
 test('creation uses the supplied provisional method without fixing slide count or inventing official structures', () => {

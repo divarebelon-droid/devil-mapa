@@ -17,7 +17,7 @@ export function normalizeCarouselHandoff(input = {}) {
   const sourceCopy = input.sourceCopy ?? input.copy ?? input.content ?? null;
   const slides = Array.isArray(sourceCopy) ? sourceCopy : Array.isArray(sourceCopy?.slides) ? sourceCopy.slides : [];
   return {
-    profileId: text(input.profileId || input.clientId), taskId: text(input.taskId || input.sourceTaskId),
+    format: 'carousel', profileId: text(input.profileId || input.clientId), taskId: text(input.taskId || input.sourceTaskId),
     strategyConversationId: text(input.strategyConversationId || input.strategySessionId),
     source: input.source === 'laboratory' ? 'laboratory' : 'content-panel',
     objective: text(input.objective), strategicContext: text(input.strategicContext || input.strategy || input.recommendation),
@@ -121,6 +121,17 @@ export function createCarouselPanelAdapter(input) {
 
 export function createCarouselLaboratoryAdapter(input) {
   return normalizeCarouselHandoff({ ...input, source: 'laboratory', format: 'carousel' });
+}
+
+/** Reopen only the session created for this exact profile/task/strategy handoff. */
+export function findCarouselHandoffSession(sessions, handoff, uid) {
+  if (!handoff || handoff.format !== 'carousel' || !handoff.taskId || !handoff.profileId || !uid) return null;
+  return Object.values(sessions || {}).find(session => session?.format === 'carousel'
+    && session?.source === handoff.source
+    && String(session.uid || '') === String(uid)
+    && String(session.profileId || '') === String(handoff.profileId)
+    && String(session.taskId || '') === String(handoff.taskId)
+    && String(session.strategyConversationId || '') === String(handoff.strategyConversationId || '')) || null;
 }
 
 export function attachOfficialScriptLibrary(session, library) {
