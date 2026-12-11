@@ -1,4 +1,5 @@
 import { isSchoolAdmin } from './devil-school.mjs';
+import { findCarouselHandoffSession } from './devil-carousel-copy.mjs';
 
 const esc = value => { const node = document.createElement('span'); node.textContent = String(value ?? ''); return node.innerHTML; };
 const safeProfile = client => ({
@@ -20,6 +21,7 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
   node.id = 'devilCarouselCopyStudio'; node.className = 'panel carousel-copy-studio'; node.hidden = true;
   node.innerHTML = `<div class="carousel-copy-head"><button class="button tiny" type="button" data-carousel-back>Voltar aos formatos</button><p class="eyebrow">DEVIL CARROSSEL · COPY</p><h2>Vamos criar seu Carrossel</h2><p class="micro">A conversa usa conhecimentos profissionais ativos e o contexto do perfil. O design de Carrossel ainda não está disponível.</p></div>
     <label class="field">Perfil<select data-carousel-profile></select></label>
+    <label class="field">Etapa estrat\u00e9gica<select data-carousel-stage><option value="">Selecione a etapa</option><option value="Descoberta">Descoberta</option><option value="Considera\u00e7\u00e3o">Considera\u00e7\u00e3o</option><option value="Decis\u00e3o">Decis\u00e3o</option><option value="Fideliza\u00e7\u00e3o">Fideliza\u00e7\u00e3o</option></select></label>
     <div class="carousel-copy-thread" data-carousel-thread role="log" aria-live="polite"></div>
     <label class="field">Converse com a Devil<textarea data-carousel-input rows="3" placeholder="Conte o que você quer criar ou peça uma revisão da copy."></textarea></label>
     <div class="action-row"><button class="button primary" type="button" data-carousel-send>Enviar</button><button class="button" type="button" data-carousel-approve hidden>Aprovar esta copy</button></div>
@@ -50,19 +52,44 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
   };
   const render = () => {
     const thread = $('[data-carousel-thread]'), session = activeSession();
-    thread.innerHTML = session ? (session.messages || []).map(formatMessage).join('') : '<p class="micro">Inicie uma conversa para gerar a copy. Nenhum design será aberto.</p>';
+    const sourceContext = session?.source === 'content-panel' && session.originalContext
+      ? `<article class="carousel-copy-message"><strong>${esc(session.originalContext.title || 'Tarefa do Painel')}</strong><p>${esc(session.objective || session.originalContext.requestText || 'Objetivo não registrado.')}</p><p>${session.slides?.length || session.sourceCopy?.text ? 'A copy existente foi recebida para revisão.' : 'Briefing recebido; a copy ainda precisa ser desenvolvida.'}</p>${session.sourceCopy?.text ? `<p>${esc(session.sourceCopy.text)}</p>` : ''}${session.strategy ? `<p><strong>Contexto estratégico:</strong> ${esc(typeof session.strategy === 'string' ? session.strategy : JSON.stringify(session.strategy))}</p>` : ''}</article>` : '';
+    const importedCopy = session?.slides?.length && !(session.messages || []).length
+      ? formatMessage({ role: 'assistant', payload: { reply: 'Copy recebida do Painel para revisão.', slides: session.slides, caption: session.caption, cta: session.cta } }) : '';
+    thread.innerHTML = session ? `${sourceContext}${importedCopy}${(session.messages || []).map(formatMessage).join('')}` : '<p class="micro">Inicie uma conversa para gerar a copy. Nenhum design será aberto.</p>';
     thread.scrollTop = thread.scrollHeight;
     const approve = $('[data-carousel-approve]');
     approve.hidden = !session || !Array.isArray(session.slides) || session.slides.length === 0 || session.copyStatus === 'approved';
   };
-  const open = ({ sessionId = '', profileId = '' } = {}) => {
+  const open = ({ sessionId = '', profileId = '', handoff = null } = {}) => {
     if (!isAdmin()) return false;
     api.setView('studio');
     profileOptions();
     if (profileId && [...$('[data-carousel-profile]').options].some(option => option.value === profileId)) $('[data-carousel-profile]').value = profileId;
-    const session = sessionId ? state()[sessionId] : null;
+    let session = sessionId ? state()[sessionId] : null;
+    if (handoff) {
+      if (handoff.format !== 'carousel' || !handoff.taskId || !handoff.profileId || String(handoff.profileId) !== String(profileId)) return false;
+      session = findCarouselHandoffSession(state(), handoff, api.user?.uid);
+      if (!session) {
+        const profile = (app().clients || []).find(client => String(client.id) === String(handoff.profileId));
+        if (!profile) return false;
+        const sourceCopy = handoff.sourceCopy && (Array.isArray(handoff.sourceCopy.slides) || typeof handoff.sourceCopy.text === 'string') ? structuredClone(handoff.sourceCopy) : null;
+        session = {
+          id: api.uid(), uid: api.user.uid, profileId: String(handoff.profileId), format: 'carousel', source: 'content-panel',
+          taskId: String(handoff.taskId), sourceContentSessionId: String(handoff.sourceContentSessionId || ''),
+          objective: String(handoff.objective || handoff.topic || ''), topic: String(handoff.topic || ''), stage: String(handoff.stage || ''),
+          strategy: handoff.strategicContext || null, originalContext: handoff.originalContext || {}, sourceCopy,
+          slides: sourceCopy?.slides ? structuredClone(sourceCopy.slides) : [], caption: String(sourceCopy?.caption || ''), cta: String(sourceCopy?.cta || ''),
+          profileSnapshot: safeProfile(profile), messages: [], copyStatus: 'in_review', revision: 0,
+          createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+        };
+        currentSessionId = session.id; state()[session.id] = session; save();
+        void syncNow?.();
+      }
+    }
     if (session && session.uid !== api.user?.uid) return false;
     currentSessionId = session?.id || '';
+    $('[data-carousel-stage]').value = session?.stage || handoff?.stage || '';
     studio.classList.add('carousel-copy-active'); node.hidden = false; render();
     node.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return true;
@@ -72,13 +99,18 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
   const post = async (session, mode, message, requestId) => {
     const profile = (app().clients || []).find(client => client.id === session.profileId);
     if (!profile) throw new Error('Selecione um perfil cadastrado antes de criar.');
+    const action = mode === 'create' ? 'carouselScriptLibraryGenerate' : 'carouselScriptLibraryRevise';
+    const profileContext = { profileId: String(profile.id), client: safeProfile(profile), secondBrain: secondBrainFor(app(), profile.id), timezone: profile.timezone || profile.profile?.timezone || 'America/Sao_Paulo' };
+    const sessionPayload = { id: session.id, uid: session.uid, profileId: session.profileId, format: 'carousel', source: session.source || 'studio', taskId: session.taskId || '', objective: session.objective || '', topic: session.topic || '', stage: session.stage || '', strategy: session.strategy || null, originalContext: session.originalContext || null, sourceCopy: session.sourceCopy || null, slides: session.slides || [], caption: session.caption || '', cta: session.cta || '', copyStatus: session.copyStatus || 'in_review' };
     const response = await fetch(api.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, credentials: 'omit', body: JSON.stringify({
-      action: 'carouselCopyRun', requestId, idToken: await api.user.getIdToken(), mode, message,
-      session: { id: session.id, uid: session.uid, profileId: session.profileId, profile: safeProfile(profile), secondBrain: secondBrainFor(app(), profile.id), objective: session.objective, stage: session.stage, sourceCopy: session.sourceCopy, slides: session.slides, caption: session.caption, cta: session.cta, messages: (session.messages || []).slice(-8) }
+      action, requestId, idToken: await api.user.getIdToken(), format: 'carousel', source: session.source || 'studio', profileId: session.profileId,
+      contentSessionId: session.id, session: sessionPayload, profileContext,
+      creationBrief: { strategic_stage: session.stage, goal: session.objective || message, topic: session.topic || session.objective || message, offer_or_product: session.profileSnapshot?.profile?.offers || '' },
+      message, resourceStatus: session.resourceStatus || {}, originalContext: session.originalContext || null, sourceCopy: session.sourceCopy || null
     }) });
     const data = await response.json();
-    if (!response.ok || !data.ok || !data.result) throw new Error(data.error || 'Não foi possível concluir a copy. Sua conversa foi preservada.');
-    return data.result;
+    if (!response.ok || !data.ok) throw new Error(data.error || 'N\u00e3o foi poss\u00edvel concluir a copy. A conversa foi preservada.');
+    return data;
   };
   $('[data-carousel-send]').addEventListener('click', async () => {
     if (!isAdmin()) return;
@@ -97,6 +129,7 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
         currentSessionId = session.id; state()[session.id] = session;
       }
       const mode = session.slides?.length ? 'revise' : 'create';
+      if (mode === 'create') { const chosenStage = $('[data-carousel-stage]').value; if (!chosenStage) throw new Error('Selecione a etapa estrat\u00e9gica antes de criar o Carrossel.'); session.stage = chosenStage; }
       const requestId = api.uid();
       const sessionId = session.id;
       session.messages.push({ role: 'user', content: prompt, createdAt: new Date().toISOString() });
@@ -126,6 +159,7 @@ export function mountCarouselCopyStudio({ api, app, save, syncNow, historyRecord
     $('[data-carousel-status]').textContent = 'Copy aprovada e salva. A etapa de Design ainda não está disponível.'; render();
   });
   $('[data-carousel-profile]').addEventListener('change', () => { app().activeClientId = $('[data-carousel-profile]').value; save(); });
+  $('[data-carousel-stage]').addEventListener('change', () => { const session = activeSession(); if (!session) return; session.stage = $('[data-carousel-stage]').value; session.updatedAt = new Date().toISOString(); void persist(); });
   $('[data-carousel-back]').addEventListener('click', close);
   window.devilCarouselCopy = { open, close, openSavedSession: ({ sessionId, profileId }) => open({ sessionId, profileId }), sessions: sessionList };
   profileOptions(); render();

@@ -5,6 +5,7 @@ import {
   contentBoardItemId,
   contentBoardKey,
   countContentBoardStatuses,
+  buildCarouselPanelHandoff,
   hasContentBoardCopy,
   resolveContentBoardEpisode,
   resolveContentBoardSession,
@@ -81,6 +82,20 @@ test('Stories format is still found when an earlier field contains a generic for
     { format: 'content', stories: [{ text: 'Copy' }] },
     { type: 'content' }
   ), 'stories');
+});
+
+test('Carousel Panel handoff preserves task context and structured copy without converting legacy Story points', () => {
+  const item = { id: 'task-9', clientId: 'profileA', title: 'Ideia de Carrossel', requestText: 'Explicar o diferencial' };
+  const slides = [{ headline: 'Título', body: 'Argumento' }];
+  const withCopy = buildCarouselPanelHandoff(item, { brief: { contentFormat: 'carousel', audience: 'Social medias', storyCount: 7 }, objective: 'Explicar', stage: 'Consideração', slides }, {});
+  assert.equal(withCopy.format, 'carousel');
+  assert.equal(withCopy.taskId, 'task-9');
+  assert.equal(withCopy.profileId, 'profileA');
+  assert.equal(withCopy.sourceCopy.slides[0].headline, 'Título');
+  assert.equal(withCopy.originalContext.brief.storyCount, undefined);
+  const briefOnly = buildCarouselPanelHandoff(item, { stories: Array.from({ length: 7 }, (_, index) => ({ point: `Ponto ${index + 1}`, text: 'Estrutura antiga de Stories' })), objective: 'Explicar' }, {});
+  assert.equal(briefOnly.sourceCopy, null);
+  assert.equal(briefOnly.originalContext.copyState, 'brief-only');
 });
 
 
