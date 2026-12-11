@@ -57,6 +57,10 @@ function mount() {
       <h1 id="creation-types-title"></h1>
       <p class="creation-hub-intro" id="creation-types-intro"></p>
       <button type="button" class="creation-direct-conversation" id="creationTypesDirectChat" hidden>Não sei por onde começar. Conversar com a Devil</button>
+      <div class="creation-private-stories" id="creationPrivateStories" hidden>
+        <label class="field">Etapa estratégica<select id="creationPrivateStoriesStage"><option value="">Selecione a etapa</option><option value="Descoberta">Descoberta</option><option value="Consideração">Consideração</option><option value="Decisão">Decisão</option><option value="Fidelização">Fidelização</option></select></label>
+        <button type="button" class="button primary" id="creationPrivateStoriesStart">Criar com roteiro oficial (validação administrativa)</button>
+      </div>
       <div class="creation-stage-grid creation-type-grid" id="creation-types-grid"></div>
     </div>
     <dialog class="creation-unavailable-dialog" aria-labelledby="creation-unavailable-title" aria-describedby="creation-unavailable-message">
@@ -155,6 +159,8 @@ function mount() {
     hub.querySelector('#creation-types-intro').textContent = 'Se já tiver uma preferência, escolha abaixo. Se não, conte sua ideia para a Devil e ela conduz o caminho.';
     hub.querySelector('#creation-types-back-label').textContent = networkById(activeNetwork)?.name || 'Instagram';
     hub.querySelector('#creationTypesDirectChat').hidden = format !== 'stories';
+    const privateStories=hub.querySelector('#creationPrivateStories');
+    privateStories.hidden = format !== 'stories' || String(window.devilContents?.user?.email || '').trim().toLowerCase() !== 'divarebel.on@gmail.com';
     const grid = hub.querySelector('#creation-types-grid'); grid.replaceChildren();
     source.forEach((option, index) => {
       const type = describeType(option), button = document.createElement('button');
@@ -209,6 +215,12 @@ function mount() {
       const feedFormat = document.querySelector('#feedFormat'); if (feedFormat) feedFormat.value = '';
       window.devilCreationHub.openStoriesChat();
       if (feedFormat) feedFormat.value = '';
+      return;
+    }
+    if (event.target.closest('#creationPrivateStoriesStart')) {
+      const stage=hub.querySelector('#creationPrivateStoriesStage').value;
+      if (!stage) { openUnavailable(); return; }
+      if (!window.devilStories?.openPrivateScriptCreator?.({stage})) { openUnavailable(); return; }
       return;
     }
     if (event.target.closest('[data-chat-back]')) { renderTypes('stories'); return show('types'); }
