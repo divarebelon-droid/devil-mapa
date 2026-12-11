@@ -237,6 +237,26 @@ test('client cannot use unreleased generation; admin endpoints are owner-gated b
   assert.equal(vm.runInContext('STORIES_SCRIPT_LIBRARY_CLIENT_RELEASE', context), false);
 });
 
+test('private-library Stories copy can advance only with a delivered profile and session use', () => {
+  const conversationSource = readFileSync(join(backendDir, 'StoriesConversation.js'), 'utf8');
+  const context = vm.createContext({
+    COPY_OWNER_EMAIL: 'divarebel.on@gmail.com',
+    storiesAuthorizedContext_: (_user, request) => ({ profileId: request.profileId, profileContext: request.profileContext || {} }),
+    storiesScriptLibraryFindUse_: (profileId, sessionId, format) => profileId === 'profile-a' && sessionId === 'session-private-123456' && format === 'stories',
+    devilStoriesSequence_: () => null
+  });
+  new vm.Script(conversationSource, { filename: 'StoriesConversation.js' }).runInContext(context);
+  const copy = { sequenceId: 'private-script-adaptation', clientId: 'profile-a', contentSessionId: 'session-private-123456', stories: [{ text: 'A copy adaptada.' }], status: 'copy_review' };
+  const request = { profileId: 'profile-a', contentSessionId: 'session-private-123456', sessionStatus: 'copy_review', selectedSequenceId: 'private-script-adaptation', episode: copy, profileContext: { profileId: 'profile-a', client: { id: 'profile-a' } } };
+  const advanced = context.storiesAdvanceToDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, request);
+  assert.equal(advanced.status, 'ready_for_design');
+  assert.equal(advanced.diagnostics.privateLibrary, true);
+  copy.status = 'ready_for_design';
+  const designRequest = { ...request, sessionStatus: 'ready_for_design', input: { contentFormat: 'stories', profileId: 'profile-a', contentSessionId: 'session-private-123456', storyCount: 1, stories: copy.stories } };
+  assert.equal(context.storiesRequireApprovedForDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, designRequest), true);
+  assert.throws(() => context.storiesAdvanceToDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, { ...request, contentSessionId: 'session-other-123456' }));
+});
+
 test('source originals are excluded from public assets, Git, and clasp deployment', () => {
   const publicRoot = process.cwd();
   const publicFiles = [

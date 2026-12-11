@@ -150,6 +150,9 @@ test('remote storage report is owner-only and returns byte counts without privat
   assert.equal(report.storage.collectionRecords, 16);
   assert.ok(report.storage.schoolBytes > 0);
   assert.ok(report.storage.libraryBytes > 0);
+  assert.ok(report.storage.libraryBreakdown.originalsAndVersions > 0);
+  assert.ok(report.storage.libraryBreakdown.indexesAndMetadata > 0);
+  assert.equal(Object.values(report.storage.libraryBreakdown).reduce((sum, value) => sum + value, 0), report.storage.libraryBytes);
   assert.equal(report.storage.limitBytes, 500 * 1024);
   assert.equal(JSON.stringify(report).includes('school-private-material'), false);
   assert.equal(JSON.stringify(report).includes(seed.scripts[0].originalText), false);
