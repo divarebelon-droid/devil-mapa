@@ -71,3 +71,11 @@ test('private script dependencies use only active offers and explicitly confirme
   });
 });
 
+
+
+test('account load continues with Firebase state when the browser local cache is full', () => {
+  const entry = read('index.html');
+  assert.match(entry, /try\\{localStorage\\.setItem\\(cacheKey,JSON\\.stringify\\(app\\)\\)\\}catch\\(storageError\\)\\{window\\.__devilLocalSaveDiagnostic=/);
+  assert.match(entry, /catch\\(storageError\\)[\\s\\S]{0,700}suppressCloudSync=true;renderAll\\(\\);/);
+  assert.match(entry, /local account cache unavailable; continuing with remote account state/);
+});
