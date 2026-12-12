@@ -682,7 +682,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     const attempt=++storiesModuleAttempt;window.__devilStoriesModuleState='loading';
     storiesModulesPromise=withModuleTimeout((async()=>{
       const admin=String(api.user.email||'').trim().toLowerCase()==='divarebel.on@gmail.com';
-      const copyUrl='./stories-copy.js?v=20261212-stories-dependency-contract-v9&attempt='+attempt;
+      const copyUrl='./stories-copy.js?v=20261212-stories-dependency-contract-v10&attempt='+attempt;
       const load=admin?Promise.all([import(copyUrl),import('./stories-design.mjs?v=20261208-statement-photo-contract-v1'),import('./stories-design-legacy.mjs?v=20261206-legacy')]):Promise.all([import(copyUrl),import('./stories-design-legacy.mjs?v=20261206-legacy')]);
       const modules=await withModuleTimeout(load,12000,'stories_module_import_timeout');let legacy,official;
       if(admin){official=modules[1].mountStoriesDesign({api,app,save});legacy=modules[2].mountStoriesDesign({api,app,save})}else legacy=modules[1].mountStoriesDesign({api,app,save});
@@ -692,7 +692,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
       if(typeof ensureHub!=='function')throw Object.assign(Error('Creation hub readiness contract unavailable'),{code:'creation_hub_readiness_contract_missing'});
       await withModuleTimeout(ensureHub(12000),13000,'creation_hub_readiness_timeout');
       if(typeof window.devilStories?.startHistoryBase!=='function'||typeof window.devilStories?.startFromStrategy!=='function'||typeof window.devilCreationHub?.openStoriesChat!=='function')throw Object.assign(Error('Stories module contract incomplete'),{code:'stories_module_contract_incomplete'});
-      window.__devilStoriesModuleVersions={storiesCopy:'20261211-private-script-library-v6',creationHub:'20261211-admin-private-stories-v2'};window.__devilStoriesModuleState='ready';return window.devilStories;
+      window.__devilStoriesModuleVersions={storiesCopy:'20261212-stories-dependency-contract-v10',creationHub:'20261211-admin-private-stories-v2'};window.__devilStoriesModuleState='ready';return window.devilStories;
     })(),15000,'stories_modules_readiness_timeout').catch(error=>{window.__devilStoriesCopyMounted=false;window.__devilStoriesModuleState='failed';window.__devilStoriesModuleError={name:String(error?.name||'Error'),code:String(error?.code||'stories_module_load_failed')};storiesModulesPromise=null;console.error('DEVIL Stories modules failed to initialize',{errorName:String(error?.name||'Error'),errorCode:String(error?.code||'stories_module_load_failed')});throw error});
     return storiesModulesPromise;
   };
