@@ -175,7 +175,7 @@ test('mocked adaptation selects one private script, never returns it, and caches
     stories: [{ point: 'Ponto de Partida', headline: 'Um começo específico', text: 'Contexto confirmado para esta audiência.', interaction: '', visual: 'Imagem própria', execution: '' }],
     caption: 'Legenda complementar.', cta: 'Próximo passo pertinente.', questions: []
   };
-  const { context, values } = loadLibrary({ fetch: (_url, options) => {
+  const { context, values, cache } = loadLibrary({ fetch: (_url, options) => {
     providerCalls++; capturedPayload = JSON.parse(options.payload);
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ status: 'completed', model: 'test-model', usage: { input_tokens: 321, output_tokens: 77, input_tokens_details: { cached_tokens: 20 } }, output: [{ content: [{ type: 'output_text', text: JSON.stringify(output) }] }] }) };
   } });
@@ -207,9 +207,20 @@ test('mocked adaptation selects one private script, never returns it, and caches
   assert.ok(diagnostic.contextChars.schoolKnowledge <= 2400);
   assert.equal(JSON.stringify(diagnostic).includes(seed.scripts[0].originalText), false);
   assert.equal(JSON.stringify(diagnostic).includes(output.stories[0].text), false);
+  const recovered = context.storiesScriptLibraryRecover_(user, { profileId: req.profileId, contentSessionId: req.contentSessionId });
+  assert.equal(recovered.status, 'copy_review');
+  assert.equal(recovered.contentSessionId, req.contentSessionId);
+  assert.equal(recovered.episode.clientId, req.profileId);
+  assert.equal(recovered.episode.stories[0].text, output.stories[0].text);
+  assert.equal(providerCalls, 1, 'recovery reads the idempotent cached response without another provider call');
+  assert.throws(() => context.storiesScriptLibraryRecover_({ email: 'client@example.com' }, { profileId: req.profileId, contentSessionId: req.contentSessionId }), /administradora/);
+  cache.clear();
+  assert.equal(context.storiesScriptLibraryRecover_(user, { profileId: req.profileId, contentSessionId: req.contentSessionId }).status, 'cache_expired');
   const retry = context.storiesScriptLibraryGenerate_(user, req);
   assert.equal(providerCalls, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(retry)), JSON.parse(JSON.stringify(first)));
+  assert.equal(retry.status, 'already_delivered');
+  assert.equal(retry.contentSessionId, req.contentSessionId);
+  assert.equal(retry.episode, undefined, 'expired response cache must not fabricate or resend a copy');
 });
 
 test('provider failure records a safe diagnostic and releases the reserved weekly slot', () => {
@@ -234,6 +245,7 @@ test('client cannot use unreleased generation; admin endpoints are owner-gated b
   assert.throws(() => context.storiesScriptLibraryGenerate_({ email: 'client@example.com', uid: 'client' }, req), /ainda não está liberada/);
   assert.match(backendRouter, /request\.action==='storiesScriptLibraryAdminGet'[\s\S]*?storiesScriptLibraryAdmin_\(user\);result=storiesScriptLibraryAdminGet_\(request\)/);
   assert.match(backendRouter, /request\.action==='storiesScriptLibraryGenerate'[\s\S]*?verifyPortalIdentity_\(request\.idToken\);result=storiesScriptLibraryGenerate_\(user,request\)/);
+  assert.match(backendRouter, /request\.action==='storiesScriptLibraryRecover'[\s\S]*?verifyPortalIdentity_\(request\.idToken\);result=storiesScriptLibraryRecover_\(user,request\)/);
   assert.equal(vm.runInContext('STORIES_SCRIPT_LIBRARY_CLIENT_RELEASE', context), false);
 });
 

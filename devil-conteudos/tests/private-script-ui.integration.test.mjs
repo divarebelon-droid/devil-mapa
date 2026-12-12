@@ -12,7 +12,7 @@ test('published Studio entry exposes the four Carousel stages and cache-busts it
   const enhancer = read('enhance.js');
   const carousel = read('carousel-copy-studio.mjs');
   for (const stage of ['Descoberta', 'Considera', 'Decis', 'Fideliza']) assert.ok(carousel.includes(stage));
-  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v6/);
+  assert.match(entry, /enhance\.js\?v=20261212-r031-stories-response-recovery-v3/);
   assert.match(enhancer, /carousel-copy-studio\.mjs\?v=20261211-carousel-copy-v5/);
 });
 
@@ -29,8 +29,11 @@ test('private Stories generation is an admin-only Studio path with no legacy fal
   assert.match(stories, /privateScriptResourceStatus=\{\.\.\.\(session\.privateScriptResourceStatus\|\|\{\}\),\.\.\.privateScriptResourceStatus\(c,message\)\}/);
   assert.match(stories, /function privateScriptResourceStatus\(c,message\)/);
   assert.match(stories, /privateScriptOperationFailed/);
-  assert.match(enhancer, /stories-copy\.js\?v=20261211-private-script-library-v7/);
-  assert.match(entry, /enhance\.js\?v=20261211-private-script-library-v6/);
+  assert.match(stories, /action:'storiesScriptLibraryRecover'/);
+  assert.match(stories, /validatePrivateScriptResponse/);
+  assert.match(stories, /Recuperar resposta salva/);
+  assert.match(enhancer, /stories-copy\.js\?v=20261212-stories-dependency-contract-v10/);
+  assert.match(entry, /enhance\.js\?v=20261212-r031-stories-response-recovery-v3/);
   assert.match(entry, /creation-hub\.js\?v=20261211-admin-private-stories-v3/);
 });
 
@@ -75,7 +78,7 @@ test('private script dependencies use only active offers and explicitly confirme
 
 test('account load continues with Firebase state when the browser local cache is full', () => {
   const entry = read('index.html');
-  assert.match(entry, /try\\{localStorage\\.setItem\\(cacheKey,JSON\\.stringify\\(app\\)\\)\\}catch\\(storageError\\)\\{window\\.__devilLocalSaveDiagnostic=/);
-  assert.match(entry, /catch\\(storageError\\)[\\s\\S]{0,700}suppressCloudSync=true;renderAll\\(\\);/);
+  assert.match(entry, /try\{localStorage\.setItem\(cacheKey,JSON\.stringify\(app\)\)\}catch\(storageError\)\{window\.__devilLocalSaveDiagnostic=/);
+  assert.match(entry, /catch\(storageError\)[\s\S]{0,700}suppressCloudSync=true;renderAll\(\);/);
   assert.match(entry, /local account cache unavailable; continuing with remote account state/);
 });
