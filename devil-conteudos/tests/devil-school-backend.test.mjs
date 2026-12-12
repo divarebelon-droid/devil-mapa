@@ -125,6 +125,25 @@ test('Carousel model context is operation-scoped and diagnostics keep sizes and 
   assert.ok(payload.contextBreakdown.components.secondBrain > 0);
 });
 
+test('Carousel retrieval preserves task terms and profile-specific voice samples without cross-profile contamination', backendTestOptions, () => {
+  const { context } = loadBackendHelpers();
+  const profiles = [
+    { id: 'direct', profile: { verbalStyle: 'Direta, informal e provocativa. Usa a expressão bagaça com moderação.' } },
+    { id: 'warm', profile: { communicationPreferences: 'Acolhedora e educativa, explica com calma.' } },
+    { id: 'technical', profile: { speakingStyle: 'Técnica e objetiva, usa termos profissionais precisos.' } }
+  ];
+  const contexts = profiles.map(profile => context.carouselRelevantProfile_(profile, 'create'));
+  assert.match(contexts[0], /bagaça/);
+  assert.match(contexts[1], /Acolhedora e educativa/);
+  assert.match(contexts[2], /Técnica e objetiva/);
+  assert.doesNotMatch(contexts[1], /bagaça|provocativa/);
+  assert.doesNotMatch(contexts[2], /Acolhedora e educativa/);
+  const memory = context.carouselRelevantSecondBrain_([{ id: 'prospecting-example', category: 'stories', text: 'Quando prospectava pelo WhatsApp, eu escrevia demais e os potenciais clientes não respondiam.' }], 'social media prospecting WhatsApp clientes sem resposta', 'create', 0);
+  assert.equal(memory.items.length, 1);
+  assert.equal(memory.items[0].id, 'prospecting-example');
+  assert.match(context.carouselSchoolQuery_('Venda do Reunião Garantida', { stage: 'Decisão', objective: 'Gerar desejo' }, 'create', 0), /venda direta.*prova real.*conversão/i);
+});
+
 test('Carousel request payloads are captured locally with a stub and never include unrelated history for a slide edit', backendTestOptions, () => {
   const { context } = loadBackendHelpers();
   context.PropertiesService.getScriptProperties().setProperty('OPENAI_API_KEY', 'local-test-only');
