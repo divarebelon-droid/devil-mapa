@@ -12,7 +12,7 @@ test('published Studio entry exposes the four Carousel stages and cache-busts it
   const enhancer = read('enhance.js');
   const carousel = read('carousel-copy-studio.mjs');
   for (const stage of ['Descoberta', 'Considera', 'Decis', 'Fideliza']) assert.ok(carousel.includes(stage));
-  assert.match(entry, /enhance\.js\?v=20261212-r031-stories-response-recovery-v3/);
+  assert.match(entry, /enhance\.js\?v=20261212-r032-profile-adaptation-v1/);
   assert.match(enhancer, /carousel-copy-studio\.mjs\?v=20261211-carousel-copy-v5/);
 });
 
@@ -31,9 +31,11 @@ test('private Stories generation is an admin-only Studio path with no legacy fal
   assert.match(stories, /privateScriptOperationFailed/);
   assert.match(stories, /action:'storiesScriptLibraryRecover'/);
   assert.match(stories, /validatePrivateScriptResponse/);
+  assert.match(stories, /privateScriptCompletionValidated!==true/);
+  assert.match(stories, /conversation:\(session\.messages\|\|\[\]\)\.filter/);
   assert.match(stories, /Recuperar resposta salva/);
-  assert.match(enhancer, /stories-copy\.js\?v=20261212-stories-dependency-contract-v10/);
-  assert.match(entry, /enhance\.js\?v=20261212-r031-stories-response-recovery-v3/);
+  assert.match(enhancer, /stories-copy\.js\?v=20261212-stories-dependency-contract-v11/);
+  assert.match(entry, /enhance\.js\?v=20261212-r032-profile-adaptation-v1/);
   assert.match(entry, /creation-hub\.js\?v=20261211-admin-private-stories-v3/);
 });
 

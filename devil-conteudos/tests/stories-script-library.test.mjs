@@ -16,6 +16,7 @@ const CONSIDERATION = 'Considera\u00e7\u00e3o';
 
 function loadLibrary({ fetch } = {}) {
   const values = new Map();
+  let selectedMemoryQuery = '';
   const properties = {
     getProperty: key => values.has(key) ? values.get(key) : null,
     setProperty: (key, value) => { values.set(key, String(value)); return properties; },
@@ -41,14 +42,14 @@ function loadLibrary({ fetch } = {}) {
     COPY_MODEL: 'test-model',
     copyHash_: value => createHash('sha256').update(String(value)).digest('hex'),
     storiesAuthorizedContext_: (user, request) => ({ profileId: request.profileId, profileContext: request.profileContext, role: user.email === 'divarebel.on@gmail.com' ? 'admin' : 'client' }),
-    storiesSelectRelevantSecondBrain_: (ctx, query) => ({ secondBrain: ctx.secondBrain || [], selected: [], matches: [] }),
+    storiesSelectRelevantSecondBrain_: (ctx, query) => { selectedMemoryQuery = String(query || ''); return { secondBrain: ctx.secondBrain || [], selected: [], matches: [] }; },
     storiesEssentialProfile_: ctx => ({ profileId: ctx.profileId, client: { id: ctx.client.id, name: ctx.client.name || '', profile: {}, products: [], services: [], offers: [] }, profileLearning: '' }),
     devilSchoolKnowledgeRetrieve_: () => ({ items: [{ id: 'school-01', title: 'Repertorio', text: 'Orientacao profissional pertinente.' }] }),
     storiesMemoryUsageRefs_: selected => selected.selected,
     UrlFetchApp: { fetch: fetch || (() => { throw new Error('Unexpected provider call'); }) }
   });
   new vm.Script(source, { filename: 'StoriesScriptLibrary.js' }).runInContext(context);
-  return { context, values, cache };
+  return { context, values, cache, getSelectedMemoryQuery: () => selectedMemoryQuery };
 }
 
 function sampleRecord(overrides = {}) {
@@ -144,6 +145,44 @@ test('selection filters by stage, activation, dependencies, and profile-specific
   assert.match(week.key, /^2026120[7-9]$/);
 });
 
+test('Stories dependency evidence requires a topic-matched observation and a confirmed method, not a generic differentiator', () => {
+  const { context } = loadLibrary();
+  const record = sampleRecord({ dependencies: ['profile.selected_problem','context.real_observation','profile.verified_method_or_examples'] });
+  const relevant = request({ message: 'Crie analogia para prospectar no WhatsApp', initialMessage: 'Prospectar no WhatsApp sem resposta', profileContext: { client: { profile: { productProblem: 'Social medias ficam sem resposta ao prospectar.', differentiators: 'Atendimento individualizado.' } }, secondBrain: [{ stories: [{ title: 'Prospectar escrevendo errado', text: 'Quando eu prospectava no WhatsApp com uma mensagem enorme, os potenciais clientes não respondiam; depois passei a convidar para reunião.' }] }] }, resourceStatus: { 'profile.verified_method_or_examples': true, 'context.real_observation': true } });
+  const evidence = context.storiesScriptLibraryEvidence_(relevant, record);
+  assert.equal(evidence['profile.selected_problem'], true);
+  assert.equal(evidence['context.real_observation'], true);
+  assert.equal(evidence['profile.verified_method_or_examples'], true, 'the topic-matched real example can support this dependency');
+  const differentiatorOnly = { ...relevant, profileContext: { client: { profile: { differentiators: 'Atendimento individualizado.' } }, secondBrain: [] } };
+  assert.equal(context.storiesScriptLibraryEvidence_(differentiatorOnly, record)['profile.verified_method_or_examples'], false, 'a differentiator alone is not proof of an actual method or example');
+  assert.deepEqual(JSON.parse(JSON.stringify(context.storiesScriptLibraryDependencies_(record, differentiatorOnly).unavailable)), ['profile.selected_problem','context.real_observation','profile.verified_method_or_examples']);
+  const unrelated = { ...relevant, message: 'Conte uma cena sobre escolher roupas', initialMessage: 'Uma situação cotidiana em casa', profileContext: { ...relevant.profileContext, secondBrain: [{ stories: [{ title: 'Reunião de equipe', text: 'Alinhamos calendário de posts para a semana e definimos prioridades de gravação para a campanha.' }] }] } };
+  assert.equal(context.storiesScriptLibraryEvidence_(unrelated, record)['context.real_observation'], false);
+});
+
+test('ROT_ST_006 uses its six mapped narrative points and rejects a one-Story output', () => {
+  const { context } = loadLibrary();
+  const record = seed.scripts.find(item => item.id === 'ROT_ST_006');
+  const points = ['Ponto de Partida','Ponto de Ligação','Ponto Provocativo','Ponto Intermediário','Ponto Superior','Ponto de Decisão'];
+  const stories = points.map((point,index) => ({ point, text: `Copy ${index + 1}` }));
+  const requirements = context.storiesScriptLibraryNarrativeRequirements_(record);
+  assert.equal(requirements.complete, true);
+  assert.equal(requirements.points.length, 6);
+  assert.equal(context.storiesScriptLibraryCopyComplete_(record, stories), true);
+  assert.equal(context.storiesScriptLibraryCopyComplete_(record, stories.slice(0,1)), false);
+});
+
+test('private Stories context retrieval includes the original brief and relevant recent user turns', () => {
+  const { context, getSelectedMemoryQuery } = loadLibrary();
+  const req = request({ initialMessage: 'Analogia com rotina real de prospecção pelo WhatsApp', message: 'Aproveite o que registrei no meu Segundo Cérebro.', conversation: [{ role: 'user', content: 'Quando prospectei pelo WhatsApp, usei uma mensagem longa.' }, { role: 'assistant', content: 'Quer adaptar essa situação a um roteiro?' }, { role: 'user', content: 'Sim, mantendo o caso verdadeiro.' }] });
+  context.storiesScriptLibraryContext_({ profileId: req.profileId, profileContext: req.profileContext, user: { email: 'divarebel.on@gmail.com' } }, req, sampleRecord());
+  const query = getSelectedMemoryQuery();
+  assert.match(query, /Analogia com rotina real de prospecção pelo WhatsApp/);
+  assert.match(query, /Quando prospectei pelo WhatsApp/);
+  assert.match(query, /mantendo o caso verdadeiro/);
+  assert.doesNotMatch(query, /Quer adaptar essa situação/);
+});
+
 test('failed reservations release weekly use, while duplicate and concurrent same-session attempts do not duplicate', () => {
   const { context } = loadLibrary();
   context.storiesScriptLibraryAdminImport_({ scripts: [sampleRecord()] });
@@ -180,7 +219,7 @@ test('mocked adaptation selects one private script, never returns it, and caches
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ status: 'completed', model: 'test-model', usage: { input_tokens: 321, output_tokens: 77, input_tokens_details: { cached_tokens: 20 } }, output: [{ content: [{ type: 'output_text', text: JSON.stringify(output) }] }] }) };
   } });
   context.PropertiesService.getScriptProperties().setProperty('OPENAI_API_KEY', 'test-only');
-  context.storiesScriptLibraryAdminImport_({ scripts: [sampleRecord()] });
+  context.storiesScriptLibraryAdminImport_({ scripts: [sampleRecord({ narrativeOrder: ['Ponto de Partida - objetivo de teste'] })] });
   const user = { email: 'divarebel.on@gmail.com', uid: 'admin-uid' };
   const req = request();
   let first;
@@ -188,6 +227,7 @@ test('mocked adaptation selects one private script, never returns it, and caches
   assert.equal(providerCalls, 1);
   assert.equal(first.ok, true);
   assert.equal(first.episode.stories.length, 1);
+  assert.equal(first.episode.privateScriptCompletionValidated, true);
   assert.equal(Object.hasOwn(first, 'usage'), false);
   assert.equal(Object.hasOwn(first, 'contextIds'), false);
   assert.equal(Object.hasOwn(first, 'contextChars'), false);
@@ -212,6 +252,7 @@ test('mocked adaptation selects one private script, never returns it, and caches
   assert.equal(recovered.contentSessionId, req.contentSessionId);
   assert.equal(recovered.episode.clientId, req.profileId);
   assert.equal(recovered.episode.stories[0].text, output.stories[0].text);
+  assert.equal(recovered.episode.privateScriptCompletionValidated, true);
   assert.equal(providerCalls, 1, 'recovery reads the idempotent cached response without another provider call');
   assert.throws(() => context.storiesScriptLibraryRecover_({ email: 'client@example.com' }, { profileId: req.profileId, contentSessionId: req.contentSessionId }), /administradora/);
   cache.clear();
@@ -239,6 +280,29 @@ test('provider failure records a safe diagnostic and releases the reserved weekl
   assert.equal(usage.length, 0);
 });
 
+test('incomplete private script output is recorded as a failed provider operation and releases weekly eligibility', () => {
+  let providerCalls = 0;
+  const output = { reply: 'Rascunho incompleto.', stage: CONSIDERATION, stories: [{ point: 'Ponto de Partida', headline: 'Uma pergunta', text: 'Texto parcial.', interaction: '', visual: '', execution: '' }], caption: '', cta: '', questions: [] };
+  const { context } = loadLibrary({ fetch: () => { providerCalls++; return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ status: 'completed', model: 'test-model', usage: { input_tokens: 120, output_tokens: 30 }, output: [{ content: [{ type: 'output_text', text: JSON.stringify(output) }] }] }) }; } });
+  context.PropertiesService.getScriptProperties().setProperty('OPENAI_API_KEY', 'test-only');
+  const script = sampleRecord({ narrativeOrder: ['Ponto de Partida - inicio', 'Ponto Intermediário - progressao', 'Ponto de Decisao - conclusao'] });
+  context.storiesScriptLibraryAdminImport_({ scripts: [script] });
+  const req = request();
+  assert.throws(() => context.storiesScriptLibraryGenerate_({ email: 'divarebel.on@gmail.com', uid: 'admin-uid' }, req), /Não consegui concluir/);
+  assert.equal(providerCalls, 1);
+  const diagnostics = context.storiesScriptLibraryDiagnostics_({ email: 'divarebel.on@gmail.com' }, { limit: 100 }).records;
+  assert.equal(diagnostics[0].status, 'failed');
+  assert.equal(diagnostics[0].errorCode, 'stories_library_output_incomplete');
+  assert.equal(diagnostics[0].usage.inputTokens, 120);
+  assert.equal(diagnostics[0].usage.outputTokens, 30);
+  assert.equal(context.storiesScriptLibraryUsageRows_().length, 0);
+  assert.throws(() => context.storiesScriptLibraryGenerate_({ email: 'divarebel.on@gmail.com', uid: 'admin-uid' }, req), /não será repetida automaticamente/);
+  const reservation = context.storiesScriptLibraryReserve_('profile-a', { ...req, requestId: 'request-id-223456789012345', contentSessionId: 'session-id-223456789013' }, 'studio');
+  assert.equal(reservation.record.id, script.id, 'an incomplete output releases the weekly slot for an explicitly new operation');
+  context.storiesScriptLibraryFinish_(reservation, 'failed', { errorCode: 'controlled_test_cleanup' });
+  assert.equal(providerCalls, 1, 'the idempotent failed request does not make a second provider call');
+});
+
 test('client cannot use unreleased generation; admin endpoints are owner-gated before source retrieval', () => {
   const { context } = loadLibrary();
   const req = request();
@@ -254,11 +318,13 @@ test('private-library Stories copy can advance only with a delivered profile and
   const context = vm.createContext({
     COPY_OWNER_EMAIL: 'divarebel.on@gmail.com',
     storiesAuthorizedContext_: (_user, request) => ({ profileId: request.profileId, profileContext: request.profileContext || {} }),
-    storiesScriptLibraryFindUse_: (profileId, sessionId, format) => profileId === 'profile-a' && sessionId === 'session-private-123456' && format === 'stories',
+    storiesScriptLibraryFindUse_: (profileId, sessionId, format) => profileId === 'profile-a' && sessionId === 'session-private-123456' && format === 'stories' ? { scriptId: 'ROT_ST_001', version: 1 } : null,
+    storiesScriptLibraryReadVersion_: () => ({ narrativeOrder: ['Ponto de Partida - ponto de teste'] }),
+    storiesScriptLibraryCopyComplete_: (_script, stories) => Array.isArray(stories) && stories.length === 1 && String(stories[0].point || '') === 'Ponto de Partida' && String(stories[0].text || '').trim().length > 0,
     devilStoriesSequence_: () => null
   });
   new vm.Script(conversationSource, { filename: 'StoriesConversation.js' }).runInContext(context);
-  const copy = { sequenceId: 'private-script-adaptation', clientId: 'profile-a', contentSessionId: 'session-private-123456', stories: [{ text: 'A copy adaptada.' }], status: 'copy_review' };
+  const copy = { sequenceId: 'private-script-adaptation', clientId: 'profile-a', contentSessionId: 'session-private-123456', stories: [{ point: 'Ponto de Partida', text: 'A copy adaptada.' }], status: 'copy_review' };
   const request = { profileId: 'profile-a', contentSessionId: 'session-private-123456', sessionStatus: 'copy_review', selectedSequenceId: 'private-script-adaptation', episode: copy, profileContext: { profileId: 'profile-a', client: { id: 'profile-a' } } };
   const advanced = context.storiesAdvanceToDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, request);
   assert.equal(advanced.status, 'ready_for_design');
@@ -266,6 +332,8 @@ test('private-library Stories copy can advance only with a delivered profile and
   copy.status = 'ready_for_design';
   const designRequest = { ...request, sessionStatus: 'ready_for_design', input: { contentFormat: 'stories', profileId: 'profile-a', contentSessionId: 'session-private-123456', storyCount: 1, stories: copy.stories } };
   assert.equal(context.storiesRequireApprovedForDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, designRequest), true);
+  context.storiesScriptLibraryCopyComplete_ = () => false;
+  assert.throws(() => context.storiesAdvanceToDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, request), /todos os pontos/);
   assert.throws(() => context.storiesAdvanceToDesign_({ uid: 'admin', email: 'divarebel.on@gmail.com' }, { ...request, contentSessionId: 'session-other-123456' }));
 });
 
