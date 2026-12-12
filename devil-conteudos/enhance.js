@@ -682,7 +682,7 @@ function saveApprovalCalendarLink(){const c=(app().clients||[]).find(x=>x.id===$
     const attempt=++storiesModuleAttempt;window.__devilStoriesModuleState='loading';
     storiesModulesPromise=withModuleTimeout((async()=>{
       const admin=String(api.user.email||'').trim().toLowerCase()==='divarebel.on@gmail.com';
-      const copyUrl='./stories-copy.js?v=20261211-private-script-library-v7&attempt='+attempt;
+      const copyUrl='./stories-copy.js?v=20261212-profile-audience-resource-v8&attempt='+attempt;
       const load=admin?Promise.all([import(copyUrl),import('./stories-design.mjs?v=20261208-statement-photo-contract-v1'),import('./stories-design-legacy.mjs?v=20261206-legacy')]):Promise.all([import(copyUrl),import('./stories-design-legacy.mjs?v=20261206-legacy')]);
       const modules=await withModuleTimeout(load,12000,'stories_module_import_timeout');let legacy,official;
       if(admin){official=modules[1].mountStoriesDesign({api,app,save});legacy=modules[2].mountStoriesDesign({api,app,save})}else legacy=modules[1].mountStoriesDesign({api,app,save});
