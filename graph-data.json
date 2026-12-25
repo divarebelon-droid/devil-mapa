@@ -1,7 +1,7 @@
 {
-  "geradoEm": "2026-12-25T04:34:32.109Z",
-  "totalNodes": 1332,
-  "totalLinks": 1319,
+  "geradoEm": "2026-12-25T13:01:15.937Z",
+  "totalNodes": 1353,
+  "totalLinks": 1340,
   "nodes": [
     {
       "id": "espaco-90138131766",
@@ -5765,6 +5765,132 @@
       "tags": [
         "status",
         "consideração"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-4",
+      "type": "status_group",
+      "titulo": "semana 4",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#b660e0",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 4**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 4"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-3",
+      "type": "status_group",
+      "titulo": "semana 3",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#0f9d9f",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 3**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 3"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-5",
+      "type": "status_group",
+      "titulo": "semana 5",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#f8ae00",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 5**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 5"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-1",
+      "type": "status_group",
+      "titulo": "semana 1",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#5f55ee",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 1**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 1"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-2",
+      "type": "status_group",
+      "titulo": "semana 2",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#e16b16",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 2**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 2"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-6",
+      "type": "status_group",
+      "titulo": "semana 6",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#d33d44",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 6**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 6"
+      ],
+      "links": []
+    },
+    {
+      "id": "sg-901315882843-semana-0",
+      "type": "status_group",
+      "titulo": "semana 0",
+      "data": "2026-12-25",
+      "perfil": "90138228562",
+      "cor": "#87909e",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "parentId": "lista-901315882843",
+      "count": 2,
+      "conteudo": "**semana 0**\n\nLista: Construção de marca\nTarefas: 2",
+      "tags": [
+        "status",
+        "semana 0"
       ],
       "links": []
     },
@@ -19917,6 +20043,258 @@
       "links": []
     },
     {
+      "id": "clickup-86aa242q4",
+      "type": "clickup",
+      "titulo": "Semana 04 | Desenvolvimento",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-4",
+      "parentId": "sg-901315882843-semana-4",
+      "status": "semana 4",
+      "conteudo": "**Semana 04 | Desenvolvimento**\n\nLista: Construção de marca\nStatus: semana 4\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242q4)",
+      "tags": [
+        "Construção de marca",
+        "semana 4"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242q8",
+      "type": "clickup",
+      "titulo": "Objetivo da semana: Rascunhos e testes",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-3",
+      "parentId": "sg-901315882843-semana-3",
+      "status": "semana 3",
+      "conteudo": "**Objetivo da semana: Rascunhos e testes**\n\nLista: Construção de marca\nStatus: semana 3\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242q8)",
+      "tags": [
+        "Construção de marca",
+        "semana 3"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242q7",
+      "type": "clickup",
+      "titulo": "Objetivo da semana: Facilitação do uso",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-5",
+      "parentId": "sg-901315882843-semana-5",
+      "status": "semana 5",
+      "conteudo": "**Objetivo da semana: Facilitação do uso**\n\nLista: Construção de marca\nStatus: semana 5\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242q7)",
+      "tags": [
+        "Construção de marca",
+        "semana 5"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242q6",
+      "type": "clickup",
+      "titulo": "Semana 01 | Coleta",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-1",
+      "parentId": "sg-901315882843-semana-1",
+      "status": "semana 1",
+      "conteudo": "**Semana 01 | Coleta**\n\nLista: Construção de marca\nStatus: semana 1\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242q6)",
+      "tags": [
+        "Construção de marca",
+        "semana 1"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242q5",
+      "type": "clickup",
+      "titulo": "Objetivo da semana: Rascunhos e testes",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-4",
+      "parentId": "sg-901315882843-semana-4",
+      "status": "semana 4",
+      "conteudo": "**Objetivo da semana: Rascunhos e testes**\n\nLista: Construção de marca\nStatus: semana 4\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242q5)",
+      "tags": [
+        "Construção de marca",
+        "semana 4"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242rt",
+      "type": "clickup",
+      "titulo": "Semana de: Moodboard dos concorrentes",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-2",
+      "parentId": "sg-901315882843-semana-2",
+      "status": "semana 2",
+      "conteudo": "**Semana de: Moodboard dos concorrentes**\n\nLista: Construção de marca\nStatus: semana 2\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242rt)",
+      "tags": [
+        "Construção de marca",
+        "semana 2"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242rv",
+      "type": "clickup",
+      "titulo": "Semana 02 | Imersão",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-2",
+      "parentId": "sg-901315882843-semana-2",
+      "status": "semana 2",
+      "conteudo": "**Semana 02 | Imersão**\n\nLista: Construção de marca\nStatus: semana 2\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242rv)",
+      "tags": [
+        "Construção de marca",
+        "semana 2"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242rw",
+      "type": "clickup",
+      "titulo": "Semana 06 | Apresentação",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-6",
+      "parentId": "sg-901315882843-semana-6",
+      "status": "semana 6",
+      "conteudo": "**Semana 06 | Apresentação**\n\nLista: Construção de marca\nStatus: semana 6\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242rw)",
+      "tags": [
+        "Construção de marca",
+        "semana 6"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242rx",
+      "type": "clickup",
+      "titulo": "Por que 6 semanas para construção de marca?",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-0",
+      "parentId": "sg-901315882843-semana-0",
+      "status": "semana 0",
+      "conteudo": "**Por que 6 semanas para construção de marca?**\n\nLista: Construção de marca\nStatus: semana 0\n\nEsse é o método que eu utilizo na minha oficina e nos garante maiores resultados, além de um controle maior do conteúdo e seu objetivo!\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242rx)",
+      "tags": [
+        "Construção de marca",
+        "semana 0"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242ry",
+      "type": "clickup",
+      "titulo": "Semana 03 | Desenvolvimento",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-3",
+      "parentId": "sg-901315882843-semana-3",
+      "status": "semana 3",
+      "conteudo": "**Semana 03 | Desenvolvimento**\n\nLista: Construção de marca\nStatus: semana 3\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242ry)",
+      "tags": [
+        "Construção de marca",
+        "semana 3"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242uc",
+      "type": "clickup",
+      "titulo": "Objetivo da semana: Registrar suas informações para análise",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-1",
+      "parentId": "sg-901315882843-semana-1",
+      "status": "semana 1",
+      "conteudo": "**Objetivo da semana: Registrar suas informações para análise**\n\nLista: Construção de marca\nStatus: semana 1\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242uc)",
+      "tags": [
+        "Construção de marca",
+        "semana 1"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242ud",
+      "type": "clickup",
+      "titulo": "Objetivo da semana: Apresentar para o público",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-6",
+      "parentId": "sg-901315882843-semana-6",
+      "status": "semana 6",
+      "conteudo": "**Objetivo da semana: Apresentar para o público**\n\nLista: Construção de marca\nStatus: semana 6\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242ud)",
+      "tags": [
+        "Construção de marca",
+        "semana 6"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242ue",
+      "type": "clickup",
+      "titulo": "Como usar esse quadro?",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-0",
+      "parentId": "sg-901315882843-semana-0",
+      "status": "semana 0",
+      "conteudo": "**Como usar esse quadro?**\n\nLista: Construção de marca\nStatus: semana 0\n\nDentro da nossa plataforma você encontra a aula totalmente detalhadas sobre.\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242ue)",
+      "tags": [
+        "Construção de marca",
+        "semana 0"
+      ],
+      "links": []
+    },
+    {
+      "id": "clickup-86aa242uh",
+      "type": "clickup",
+      "titulo": "Semana 05 | Junção",
+      "data": "2025-07-08",
+      "perfil": "90138228562",
+      "listId": "901315882843",
+      "listaNodeId": "lista-901315882843",
+      "statusNodeId": "sg-901315882843-semana-5",
+      "parentId": "sg-901315882843-semana-5",
+      "status": "semana 5",
+      "conteudo": "**Semana 05 | Junção**\n\nLista: Construção de marca\nStatus: semana 5\n\n\n[Abrir no ClickUp](https://app.clickup.com/t/86aa242uh)",
+      "tags": [
+        "Construção de marca",
+        "semana 5"
+      ],
+      "links": []
+    },
+    {
       "id": "whatsapp-26375528395002lid",
       "type": "whatsapp",
       "titulo": "Aline Lima",
@@ -24584,6 +24962,41 @@
       "tipo": "hierarquia"
     },
     {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-4",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-3",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-5",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-1",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-2",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-6",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "lista-901315882843",
+      "target": "sg-901315882843-semana-0",
+      "tipo": "hierarquia"
+    },
+    {
       "source": "sg-901315882709-mam-e",
       "target": "clickup-86ajr2vnq",
       "tipo": "hierarquia"
@@ -28511,6 +28924,76 @@
     {
       "source": "sg-901316365548-considera-o",
       "target": "clickup-86aa8br9t",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-4",
+      "target": "clickup-86aa242q4",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-3",
+      "target": "clickup-86aa242q8",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-5",
+      "target": "clickup-86aa242q7",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-1",
+      "target": "clickup-86aa242q6",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-4",
+      "target": "clickup-86aa242q5",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-2",
+      "target": "clickup-86aa242rt",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-2",
+      "target": "clickup-86aa242rv",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-6",
+      "target": "clickup-86aa242rw",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-0",
+      "target": "clickup-86aa242rx",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-3",
+      "target": "clickup-86aa242ry",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-1",
+      "target": "clickup-86aa242uc",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-6",
+      "target": "clickup-86aa242ud",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-0",
+      "target": "clickup-86aa242ue",
+      "tipo": "hierarquia"
+    },
+    {
+      "source": "sg-901315882843-semana-5",
+      "target": "clickup-86aa242uh",
       "tipo": "hierarquia"
     },
     {
